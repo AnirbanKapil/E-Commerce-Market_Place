@@ -1,18 +1,31 @@
 import StorefrontClient from '@/app/storefront/StorefrontClient';
+import type { Metadata } from 'next';
+
+export const metadata: Metadata = {
+  title: 'Products | Cartvantage',
+  description: 'Browse the latest active products from the Cartvantage store.',
+};
 
 export default function ProductsPage() {
   return (
-    <main className="min-h-screen bg-white text-neutral-900 dark:bg-black dark:text-white">
-      <section className="mx-auto max-w-7xl px-4 pt-10 sm:px-6 lg:px-8">
-        <p className="text-sm font-medium uppercase tracking-[0.18em] text-neutral-500">
-          Cartvantage Store
-        </p>
-        <h1 className="mt-2 text-3xl font-bold tracking-tight sm:text-4xl">
-          Products
-        </h1>
-        <p className="mt-3 max-w-2xl text-sm text-neutral-600 dark:text-neutral-400">
-          Browse the latest products available in our store.
-        </p>
+    <main className="min-h-screen bg-[#f7f7f5] text-neutral-950">
+      <section className="border-b border-neutral-200">
+        <div className="mx-auto max-w-7xl px-6 py-14 sm:px-8 lg:px-8 lg:py-16">
+          <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">
+                Cartvantage Store
+              </p>
+              <h1 className="mt-4 text-5xl font-semibold tracking-[-0.045em] sm:text-6xl">
+                Products
+              </h1>
+            </div>
+            <p className="max-w-md text-sm leading-6 text-neutral-500 sm:text-right">
+              Browse the latest products available across the store. Search the collection,
+              check availability, and add an item to your cart.
+            </p>
+          </div>
+        </div>
       </section>
       <StorefrontClient />
     </main>

@@ -17,9 +17,9 @@ export default function ProductCard({ product }: ProductCardProps) {
   const isOutOfStock = product.stock <= 0;
 
   return (
-    <div className="group relative flex flex-col overflow-hidden rounded-lg border border-neutral-200 bg-white shadow-sm transition-all hover:shadow-md dark:border-neutral-800 dark:bg-neutral-900">
+    <div className="group relative flex flex-col bg-white transition-all">
       {/* Product Image Container */}
-      <div className="relative aspect-square w-full overflow-hidden bg-neutral-100 dark:bg-neutral-800">
+      <div className="relative aspect-square w-full overflow-hidden bg-[#efefec]">
         {product.imageUrl ? (
           <Image
             src={product.imageUrl}
@@ -30,7 +30,7 @@ export default function ProductCard({ product }: ProductCardProps) {
             className="object-cover object-center transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div aria-hidden="true" className="flex h-full items-center justify-center bg-gradient-to-br from-neutral-200 to-neutral-100 text-4xl font-bold text-neutral-400 dark:from-neutral-800 dark:to-neutral-900 dark:text-neutral-600">
+          <div aria-hidden="true" className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#e9e9e4,#f7f7f5)] text-5xl font-semibold text-neutral-300">
             {product.name.charAt(0).toUpperCase()}
           </div>
         )}
@@ -44,22 +44,22 @@ export default function ProductCard({ product }: ProductCardProps) {
       </div>
 
       {/* Product Content Specifications */}
-      <div className="flex flex-1 flex-col p-4">
-        <h3 className="text-sm font-semibold text-neutral-900 dark:text-white line-clamp-1">
+      <div className="flex flex-1 flex-col p-5">
+        <h3 className="text-base font-semibold text-neutral-950 line-clamp-1">
           {product.name}
         </h3>
-        <p className="mt-1 text-xs text-neutral-600 dark:text-neutral-400 line-clamp-2 flex-1">
+        <p className="mt-2 text-sm leading-5 text-neutral-500 line-clamp-2 flex-1">
           {product.description}
         </p>
         
         <div className="mt-4 flex items-center justify-between">
-          <span className="text-base font-bold text-neutral-900 dark:text-white">
+          <span className="text-lg font-semibold text-neutral-950">
             ${product.price.toFixed(2)}
           </span>
           <button
             onClick={() => addToCart.mutate({ productId: product.id, quantity: 1 })}
             disabled={isOutOfStock || addToCart.isPending}
-            className="rounded-md bg-neutral-900 px-3 py-1.5 text-xs font-medium text-white transition-colors hover:bg-neutral-800 disabled:cursor-not-allowed disabled:bg-neutral-300 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-100 dark:disabled:bg-neutral-700"
+            className="rounded-full bg-neutral-950 px-4 py-2.5 text-xs font-semibold text-white transition-colors hover:bg-emerald-700 disabled:cursor-not-allowed disabled:bg-neutral-300"
           >
             {addToCart.isPending ? 'Adding…' : 'Add to Cart'}
           </button>
