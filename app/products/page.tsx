@@ -8,8 +8,8 @@ export const metadata: Metadata = {
 
 export default function ProductsPage() {
   return (
-    <main className="min-h-screen bg-[#f7f7f5] text-neutral-950">
-      <section className="border-b border-neutral-200">
+    <main className="min-h-screen bg-[#e9e7e1] text-neutral-950">
+      <section className="border-b border-[#d8d5cc] bg-[#f1efe9]">
         <div className="mx-auto max-w-7xl px-6 py-14 sm:px-8 lg:px-8 lg:py-16">
           <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
             <div>

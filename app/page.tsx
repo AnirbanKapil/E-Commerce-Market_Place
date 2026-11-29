@@ -31,9 +31,9 @@ const steps = [
 
 export default function Home() {
   return (
-    <main className="overflow-hidden bg-[#f7f7f5] text-neutral-950">
-      <section className="relative border-b border-neutral-200">
-        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.12),transparent_32%),linear-gradient(to_bottom,transparent_95%,rgba(23,23,23,0.03)_95%)] bg-[size:auto,16px_16px]" />
+    <main className="overflow-hidden bg-[#e9e7e1] text-neutral-950">
+      <section className="relative border-b border-[#d8d5cc]">
+        <div className="absolute inset-0 bg-[radial-gradient(circle_at_top_right,rgba(16,185,129,0.10),transparent_32%),linear-gradient(to_bottom,transparent_95%,rgba(23,23,23,0.025)_95%)] bg-[size:auto,16px_16px]" />
         <div className="relative mx-auto grid min-h-[620px] max-w-7xl items-center gap-12 px-6 py-20 lg:grid-cols-[1.08fr_0.92fr] lg:px-8">
           <div className="max-w-3xl">
             <div className="mb-7 inline-flex items-center gap-2 rounded-full border border-neutral-300 bg-white px-3 py-1.5 text-xs font-semibold uppercase tracking-[0.16em] text-neutral-600 shadow-sm">
@@ -67,8 +67,8 @@ export default function Home() {
 
           <div className="relative mx-auto w-full max-w-[520px] lg:mr-0">
             <div className="absolute -inset-5 rounded-[32px] bg-emerald-100/70 blur-2xl" />
-            <div className="relative overflow-hidden rounded-[28px] border border-neutral-200 bg-white p-4 shadow-[0_24px_80px_rgba(23,23,23,0.12)]">
-              <div className="flex items-center justify-between border-b border-neutral-100 px-2 pb-4">
+            <div className="relative overflow-hidden rounded-[28px] border border-[#dedbd2] bg-[#f6f4ee] p-4 shadow-[0_24px_80px_rgba(23,23,23,0.12)]">
+              <div className="flex items-center justify-between border-b border-[#e8e5dd] px-2 pb-4">
                 <div>
                   <p className="text-xs font-medium text-neutral-400">Your storefront</p>
                   <p className="mt-1 text-lg font-semibold">Featured collection</p>
@@ -81,8 +81,8 @@ export default function Home() {
               </div>
               <div className="grid grid-cols-2 gap-3 pt-4">
                 {[['A', 'Daily essentials'], ['B', 'New arrivals'], ['C', 'Best sellers'], ['D', 'Featured finds']].map(([letter, label], index) => (
-                  <div key={letter} className="rounded-2xl border border-neutral-100 bg-[#fafaf8] p-3">
-                    <div className={`flex aspect-[4/3] items-center justify-center rounded-xl ${index === 1 ? 'bg-emerald-100 text-emerald-700' : 'bg-neutral-100 text-neutral-400'}`}>
+                  <div key={letter} className="rounded-2xl border border-[#e8e5dd] bg-[#fbfaf6] p-3">
+                    <div className={`flex aspect-[4/3] items-center justify-center rounded-xl ${index === 1 ? 'bg-emerald-100 text-emerald-700' : 'bg-[#eeece6] text-neutral-400'}`}>
                       <span className="text-4xl font-semibold">{letter}</span>
                     </div>
                     <p className="mt-3 truncate text-sm font-semibold">{label}</p>
@@ -109,11 +109,11 @@ export default function Home() {
           </p>
         </div>
 
-        <div className="mt-14 grid border-y border-neutral-200 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="mt-14 grid border-y border-[#d8d5cc] sm:grid-cols-2 lg:grid-cols-4">
           {features.map((feature, index) => (
             <article
               key={feature.title}
-              className={`py-8 sm:px-6 lg:px-7 ${index > 0 ? 'border-t border-neutral-200 sm:border-t-0 sm:border-l' : ''} ${index === 2 ? 'sm:border-l-0 lg:border-l' : ''}`}
+              className={`py-8 sm:px-6 lg:px-7 ${index > 0 ? 'border-t border-[#d8d5cc] sm:border-t-0 sm:border-l' : ''} ${index === 2 ? 'sm:border-l-0 lg:border-l' : ''}`}
             >
               <span className="text-xs font-bold text-emerald-700">{feature.icon}</span>
               <h3 className="mt-12 text-xl font-semibold">{feature.title}</h3>
@@ -123,7 +123,7 @@ export default function Home() {
         </div>
       </section>
 
-      <section className="border-y border-neutral-200 bg-white">
+      <section className="border-y border-[#d8d5cc] bg-[#f1efe9]">
         <div className="mx-auto max-w-7xl px-6 py-24 lg:px-8">
           <div className="flex flex-col justify-between gap-6 sm:flex-row sm:items-end">
             <div>
@@ -135,9 +135,9 @@ export default function Home() {
             </Link>
           </div>
 
-          <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-neutral-200 bg-neutral-200 md:grid-cols-3">
+          <div className="mt-12 grid gap-px overflow-hidden rounded-2xl border border-[#d8d5cc] bg-[#d8d5cc] md:grid-cols-3">
             {steps.map(([title, description], index) => (
-              <article key={title} className="bg-[#fafaf8] p-7 sm:p-9">
+              <article key={title} className="bg-[#f8f6f0] p-7 sm:p-9">
                 <span className="flex h-9 w-9 items-center justify-center rounded-full border border-neutral-300 text-xs font-bold">
                   {index + 1}
                 </span>

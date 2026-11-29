@@ -17,9 +17,9 @@ export default function ProductCard({ product }: ProductCardProps) {
   const isOutOfStock = product.stock <= 0;
 
   return (
-    <div className="group relative flex flex-col bg-white transition-all">
+    <div className="group relative flex flex-col bg-[#f8f6f0] transition-all">
       {/* Product Image Container */}
-      <div className="relative aspect-square w-full overflow-hidden bg-[#efefec]">
+      <div className="relative aspect-square w-full overflow-hidden bg-[#eeece6]">
         {product.imageUrl ? (
           <Image
             src={product.imageUrl}
@@ -30,7 +30,7 @@ export default function ProductCard({ product }: ProductCardProps) {
             className="object-cover object-center transition-transform duration-300 group-hover:scale-105"
           />
         ) : (
-          <div aria-hidden="true" className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#e9e9e4,#f7f7f5)] text-5xl font-semibold text-neutral-300">
+          <div aria-hidden="true" className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#e4e1d8,#f1efe9)] text-5xl font-semibold text-neutral-400">
             {product.name.charAt(0).toUpperCase()}
           </div>
         )}
