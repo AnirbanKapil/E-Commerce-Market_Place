@@ -17,6 +17,7 @@ export default withAuth(
         if (
           pathname === "/" || 
           pathname === "/products" ||
+          pathname.startsWith("/products/") ||
           pathname === "/login" || 
           pathname === "/register"
         ) {

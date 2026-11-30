@@ -19,7 +19,11 @@ export default function ProductCard({ product }: ProductCardProps) {
   return (
     <div className="group relative flex flex-col bg-[#f8f6f0] transition-all">
       {/* Product Image Container */}
-      <div className="relative aspect-square w-full overflow-hidden bg-[#eeece6]">
+      <Link
+        href={`/products/${product.id}`}
+        aria-label={`View ${product.name} details`}
+        className="relative block aspect-square w-full overflow-hidden bg-[#eeece6]"
+      >
         {product.imageUrl ? (
           <Image
             src={product.imageUrl}
@@ -41,12 +45,14 @@ export default function ProductCard({ product }: ProductCardProps) {
             </span>
           </div>
         )}
-      </div>
+      </Link>
 
       {/* Product Content Specifications */}
       <div className="flex flex-1 flex-col p-5">
         <h3 className="text-base font-semibold text-neutral-950 line-clamp-1">
+          <Link href={`/products/${product.id}`} className="hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-700">
           {product.name}
+          </Link>
         </h3>
         <p className="mt-2 text-sm leading-5 text-neutral-500 line-clamp-2 flex-1">
           {product.description}

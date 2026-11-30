@@ -1,6 +1,8 @@
 
 
-export const useCustomFetcher = <TData, TVariables>(query: string, variables?: TVariables) => {
+type GraphQLDocument = string | { toString(): string };
+
+export const useCustomFetcher = <TData, TVariables>(query: GraphQLDocument, variables?: TVariables) => {
   return async (): Promise<TData> => {
     const res = await fetch("/api/graphql", {
       method: "POST",
@@ -8,7 +10,7 @@ export const useCustomFetcher = <TData, TVariables>(query: string, variables?: T
         "Content-Type": "application/json",
         "apollo-require-preflight": "true",
       },
-      body: JSON.stringify({ query, variables }),
+      body: JSON.stringify({ query: query.toString(), variables }),
     });
 
     const json = await res.json();

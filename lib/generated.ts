@@ -261,6 +261,13 @@ export type GetStorefrontProductsQueryVariables = Exact<{
 
 export type GetStorefrontProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, description: string, category: string, price: number, imageUrl?: string | null, stock: number, isActive: boolean, storeId?: string | null, store?: { __typename?: 'Store', id: string, name: string } | null }> };
 
+export type GetProductQueryVariables = Exact<{
+  id: Scalars['String']['input'];
+}>;
+
+
+export type GetProductQuery = { __typename?: 'Query', product?: { __typename?: 'Product', id: string, name: string, description: string, category: string, price: number, imageUrl?: string | null, stock: number, isActive: boolean, store?: { __typename?: 'Store', id: string, name: string } | null } | null };
+
 
 export class TypedDocumentString<TResult, TVariables>
   extends String
@@ -578,6 +585,41 @@ export const useGetStorefrontProductsQuery = <
       {
     queryKey: variables === undefined ? ['GetStorefrontProducts'] : ['GetStorefrontProducts', variables],
     queryFn: useCustomFetcher<GetStorefrontProductsQuery, GetStorefrontProductsQueryVariables>(GetStorefrontProductsDocument, variables),
+    ...options
+  }
+    )};
+
+export const GetProductDocument = new TypedDocumentString(`
+    query GetProduct($id: String!) {
+  product(id: $id) {
+    id
+    name
+    description
+    category
+    price
+    imageUrl
+    stock
+    isActive
+    store {
+      id
+      name
+    }
+  }
+}
+    `);
+
+export const useGetProductQuery = <
+      TData = GetProductQuery,
+      TError = unknown
+    >(
+      variables: GetProductQueryVariables,
+      options?: Omit<UseQueryOptions<GetProductQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetProductQuery, TError, TData>['queryKey'] }
+    ) => {
+    
+    return useQuery<GetProductQuery, TError, TData>(
+      {
+    queryKey: ['GetProduct', variables],
+    queryFn: useCustomFetcher<GetProductQuery, GetProductQueryVariables>(GetProductDocument, variables),
     ...options
   }
     )};

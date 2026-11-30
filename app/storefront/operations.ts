@@ -19,3 +19,22 @@ export const GET_STOREFRONT_PRODUCTS = gql`
   }
 `;
 
+export const GET_PRODUCT = gql`
+  query GetProduct($id: String!) {
+    product(id: $id) {
+      id
+      name
+      description
+      category
+      price
+      imageUrl
+      stock
+      isActive
+      store {
+        id
+        name
+      }
+    }
+  }
+`;
+
