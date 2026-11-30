@@ -12,6 +12,9 @@ export default function Navbar() {
       <div className="flex gap-4 items-center">
         <Link href="/products" className="text-sm text-gray-300 hover:text-white">Products</Link>
         <Link href="/cart" className="text-sm text-gray-300 hover:text-white">Cart</Link>
+        {session?.user?.role === 'SELLER' && (
+          <Link href="/dashboard" className="text-sm text-gray-300 hover:text-white">Seller workspace</Link>
+        )}
         {status === 'loading' ? (
           <span className="text-gray-400 text-sm">Validating session...</span>
         ) : session ? (

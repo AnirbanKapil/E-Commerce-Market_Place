@@ -85,9 +85,10 @@ export const userResolvers = {
       }
       const cleanName = name.trim()
       if (!cleanName) throw new Error('Store name cannot be empty')
-      return prisma.store.update({
+      return prisma.store.upsert({
         where: { userId: context.user.id },
-        data: { name: cleanName },
+        create: { name: cleanName, userId: context.user.id },
+        update: { name: cleanName },
       })
     }
   },

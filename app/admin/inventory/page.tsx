@@ -4,7 +4,7 @@
 import { useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useGetProductsQuery } from '@/lib/generated'
-import CreateProductDrawer from './CreateProductDrawer';
+import ProductFormDrawer from '@/app/components/ProductFormDrawer'
 
 export default function AdminInventoryPage() {
   const { data: session, status } = useSession()
@@ -85,7 +85,8 @@ export default function AdminInventoryPage() {
         )}
       </div>
 
-      <CreateProductDrawer
+      <ProductFormDrawer
+        key={isDrawerOpen ? 'open' : 'closed'}
         isOpen={isDrawerOpen}
         onClose={() => setIsDrawerOpen(false)}
       />

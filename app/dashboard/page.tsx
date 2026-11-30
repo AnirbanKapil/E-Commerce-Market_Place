@@ -1,0 +1,348 @@
+'use client';
+
+import Link from 'next/link';
+import { useMemo, useState } from 'react';
+import { useSession } from 'next-auth/react';
+import { useQueryClient } from '@tanstack/react-query';
+import type { GetProductsQuery } from '@/lib/generated';
+import {
+  useGetMyStoreQuery,
+  useGetProductsQuery,
+  useUpdateProductMutation,
+  useUpdateStoreMutation,
+} from '@/lib/generated';
+import ProductFormDrawer from '@/app/components/ProductFormDrawer';
+
+type SellerProduct = GetProductsQuery['products'][number];
+
+const currency = new Intl.NumberFormat('en-IN', {
+  style: 'currency',
+  currency: 'INR',
+  maximumFractionDigits: 2,
+});
+const emptyProducts: SellerProduct[] = [];
+
+export default function SellerWorkspacePage() {
+  const { data: session, status: sessionStatus } = useSession();
+  const isSeller = session?.user?.role === 'SELLER';
+  const queryClient = useQueryClient();
+  const [storeNameOverride, setStoreNameOverride] = useState<string | null>(null);
+  const [storeMessage, setStoreMessage] = useState<string | null>(null);
+  const [storeError, setStoreError] = useState<string | null>(null);
+  const [productActionError, setProductActionError] = useState<string | null>(null);
+  const [search, setSearch] = useState('');
+  const [isProductFormOpen, setIsProductFormOpen] = useState(false);
+  const [editingProduct, setEditingProduct] = useState<SellerProduct | null>(null);
+
+  const storeQuery = useGetMyStoreQuery(undefined, { enabled: isSeller });
+  const productsQuery = useGetProductsQuery(undefined, { enabled: isSeller });
+  const store = storeQuery.data?.myStore;
+  const storeName = storeNameOverride ?? store?.name ?? '';
+  const storeErrorMessage = storeQuery.error
+    ? storeQuery.error instanceof Error ? storeQuery.error.message : 'Unable to load your store profile.'
+    : null;
+  const productsErrorMessage = productsQuery.error
+    ? productsQuery.error instanceof Error ? productsQuery.error.message : 'Unable to load products.'
+    : null;
+
+  const updateStore = useUpdateStoreMutation({
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['GetMyStore'] });
+      setStoreError(null);
+      setStoreMessage('Store profile saved.');
+    },
+    onError: (error) => {
+      setStoreMessage(null);
+      setStoreError(error instanceof Error ? error.message : 'Unable to save store profile.');
+    },
+  });
+
+  const updateProduct = useUpdateProductMutation({
+    onSuccess: async () => {
+      await Promise.all([
+        queryClient.invalidateQueries({ queryKey: ['GetProducts'] }),
+        queryClient.invalidateQueries({ queryKey: ['GetMyStore'] }),
+        queryClient.invalidateQueries({ queryKey: ['GetStorefrontProducts'] }),
+      ]);
+    },
+    onError: (error) => {
+      setProductActionError(error instanceof Error ? error.message : 'Unable to update product.');
+    },
+  });
+
+  const products = productsQuery.data?.products ?? emptyProducts;
+  const filteredProducts = useMemo(() => {
+    const keyword = search.trim().toLocaleLowerCase();
+    if (!keyword) return products;
+    return products.filter((product) =>
+      `${product.name} ${product.category} ${product.description}`.toLocaleLowerCase().includes(keyword),
+    );
+  }, [products, search]);
+
+  if (sessionStatus === 'loading') {
+    return <main className="min-h-screen bg-[#e9e7e1] px-6 py-16 text-neutral-600">Loading seller workspace…</main>;
+  }
+
+  if (!session) {
+    return (
+      <main className="min-h-screen bg-[#e9e7e1] px-6 py-16 text-neutral-950">
+        <section className="mx-auto max-w-xl rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-8 text-center">
+          <h1 className="text-2xl font-semibold">Sign in to manage your store</h1>
+          <p className="mt-2 text-sm text-neutral-600">Seller tools are available to signed-in seller accounts.</p>
+          <Link href="/login" className="mt-6 inline-flex rounded-full bg-emerald-700 px-5 py-2.5 text-sm font-semibold text-white hover:bg-emerald-800">
+            Sign in
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  if (!isSeller) {
+    return (
+      <main className="min-h-screen bg-[#e9e7e1] px-6 py-16 text-neutral-950">
+        <section className="mx-auto max-w-xl rounded-2xl border border-red-200 bg-red-50 p-8 text-center">
+          <h1 className="text-2xl font-semibold text-red-900">Seller access required</h1>
+          <p className="mt-2 text-sm text-red-800">This workspace is only available to seller accounts.</p>
+          <Link href="/products" className="mt-6 inline-flex rounded-full border border-red-300 px-5 py-2.5 text-sm font-semibold text-red-900 hover:bg-red-100">
+            Return to products
+          </Link>
+        </section>
+      </main>
+    );
+  }
+
+  const handleStoreSubmit = (event: React.FormEvent<HTMLFormElement>) => {
+    event.preventDefault();
+    setStoreMessage(null);
+    setStoreError(null);
+    const cleanName = storeName.trim();
+    if (!cleanName) {
+      setStoreError('Store name cannot be empty.');
+      return;
+    }
+    setStoreNameOverride(cleanName);
+    updateStore.mutate({ name: cleanName });
+  };
+
+  const handleProductStatus = (product: SellerProduct) => {
+    setProductActionError(null);
+    updateProduct.mutate({ id: product.id, isActive: !product.isActive });
+  };
+
+  const openNewProductForm = () => {
+    setEditingProduct(null);
+    setIsProductFormOpen(true);
+  };
+
+  const openEditProductForm = (product: SellerProduct) => {
+    setEditingProduct(product);
+    setIsProductFormOpen(true);
+  };
+
+  const closeProductForm = () => {
+    setIsProductFormOpen(false);
+    setEditingProduct(null);
+  };
+
+  const activeCount = products.filter((product) => product.isActive).length;
+  const lowStockCount = products.filter((product) => product.isActive && product.stock <= 5).length;
+
+  return (
+    <main className="min-h-screen bg-[#e9e7e1] text-neutral-950">
+      <section className="border-b border-[#d8d5cc] bg-[#f1efe9]">
+        <div className="mx-auto max-w-7xl px-6 py-10 sm:px-8 lg:px-10">
+          <p className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">Seller workspace</p>
+          <div className="mt-3 flex flex-col gap-5 sm:flex-row sm:items-end sm:justify-between">
+            <div>
+              <h1 className="text-4xl font-semibold tracking-[-0.04em] sm:text-5xl">
+                {store?.name || 'Set up your store'}
+              </h1>
+              <p className="mt-2 text-sm text-neutral-600">
+                Manage your store profile, products, and inventory in one place.
+              </p>
+            </div>
+            <button
+              type="button"
+              onClick={openNewProductForm}
+              disabled={!store}
+              className="inline-flex items-center justify-center rounded-full bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+            >
+              Add product
+            </button>
+          </div>
+        </div>
+      </section>
+
+      <div className="mx-auto max-w-7xl space-y-8 px-6 py-8 sm:px-8 lg:px-10">
+        {storeErrorMessage && (
+          <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+            {storeErrorMessage}
+          </p>
+        )}
+
+        <section className="grid gap-4 sm:grid-cols-3">
+          <div className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-neutral-500">Products</p>
+            <p className="mt-3 text-3xl font-semibold">{products.length}</p>
+            <p className="mt-1 text-sm text-neutral-500">All listings, including inactive</p>
+          </div>
+          <div className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-neutral-500">Active listings</p>
+            <p className="mt-3 text-3xl font-semibold">{activeCount}</p>
+            <p className="mt-1 text-sm text-neutral-500">Visible on the storefront</p>
+          </div>
+          <div className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5">
+            <p className="text-xs font-bold uppercase tracking-[0.14em] text-neutral-500">Low stock</p>
+            <p className="mt-3 text-3xl font-semibold">{lowStockCount}</p>
+            <p className="mt-1 text-sm text-neutral-500">Active products with 5 or fewer units</p>
+          </div>
+        </section>
+
+        <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
+          <div className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-6">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Store profile</p>
+              <h2 className="mt-2 text-xl font-semibold">Your storefront identity</h2>
+            </div>
+            {storeQuery.isLoading ? (
+              <p className="mt-6 text-sm text-neutral-500">Loading store profile…</p>
+            ) : (
+              <form onSubmit={handleStoreSubmit} className="mt-5 space-y-4">
+                {storeError && <p role="alert" className="text-sm text-red-700">{storeError}</p>}
+                {storeMessage && <p role="status" className="text-sm text-emerald-800">{storeMessage}</p>}
+                <div>
+                  <label htmlFor="store-name" className="block text-sm font-medium text-neutral-700">Store name</label>
+                  <input
+                    id="store-name"
+                    type="text"
+                    required
+                    maxLength={100}
+                    value={storeName}
+                    onChange={(event) => setStoreNameOverride(event.target.value)}
+                    className="mt-2 w-full rounded-xl border border-[#d8d5cc] bg-white px-4 py-3 text-sm outline-none transition focus:border-emerald-700 focus:ring-4 focus:ring-emerald-100"
+                  />
+                </div>
+                <button
+                  type="submit"
+                  disabled={updateStore.isPending}
+                  className="rounded-full border border-neutral-300 px-4 py-2.5 text-sm font-semibold text-neutral-900 transition hover:bg-white disabled:cursor-not-allowed disabled:opacity-60"
+                >
+                  {updateStore.isPending ? 'Saving…' : store ? 'Save store profile' : 'Create store'}
+                </button>
+              </form>
+            )}
+          </div>
+
+          <div className="overflow-hidden rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0]">
+            <div className="flex flex-col gap-4 border-b border-[#d8d5cc] p-6 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Catalog</p>
+                <h2 className="mt-2 text-xl font-semibold">Products and stock</h2>
+              </div>
+              <input
+                type="search"
+                aria-label="Search products"
+                placeholder="Search products"
+                value={search}
+                onChange={(event) => setSearch(event.target.value)}
+                className="w-full rounded-full border border-[#d8d5cc] bg-white px-4 py-2.5 text-sm outline-none focus:border-emerald-700 sm:max-w-xs"
+              />
+            </div>
+
+            {productActionError && (
+              <p role="alert" className="mx-6 mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                {productActionError}
+              </p>
+            )}
+            {productsErrorMessage && (
+              <p role="alert" className="mx-6 mt-5 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-800">
+                {productsErrorMessage}
+              </p>
+            )}
+
+            {productsQuery.isLoading || storeQuery.isLoading ? (
+              <p className="p-10 text-center text-sm text-neutral-500">Loading your product catalog…</p>
+            ) : filteredProducts.length === 0 ? (
+              <div className="p-10 text-center">
+                <h3 className="font-semibold">{search ? 'No matching products' : 'Your catalog is empty'}</h3>
+                <p className="mt-1 text-sm text-neutral-500">
+                  {search ? 'Try another search term.' : 'Add your first product to start building your storefront.'}
+                </p>
+                {!search && store && (
+                  <button type="button" onClick={openNewProductForm} className="mt-4 text-sm font-semibold text-emerald-800 hover:text-emerald-950">
+                    Add your first product
+                  </button>
+                )}
+              </div>
+            ) : (
+              <div className="overflow-x-auto">
+                <table className="w-full min-w-[680px] text-left text-sm">
+                  <thead>
+                    <tr className="border-b border-[#d8d5cc] text-xs uppercase tracking-wider text-neutral-500">
+                      <th className="px-6 py-4 font-semibold">Product</th>
+                      <th className="px-4 py-4 font-semibold">Price</th>
+                      <th className="px-4 py-4 font-semibold">Stock</th>
+                      <th className="px-4 py-4 font-semibold">Status</th>
+                      <th className="px-6 py-4 text-right font-semibold">Actions</th>
+                    </tr>
+                  </thead>
+                  <tbody className="divide-y divide-[#e5e2d9]">
+                    {filteredProducts.map((product) => (
+                      <tr key={product.id}>
+                        <td className="px-6 py-4">
+                          <p className="font-semibold text-neutral-950">{product.name}</p>
+                          <p className="mt-1 max-w-xs truncate text-xs text-neutral-500">{product.category}</p>
+                        </td>
+                        <td className="px-4 py-4 whitespace-nowrap">{currency.format(product.price)}</td>
+                        <td className="px-4 py-4 whitespace-nowrap">{product.stock} units</td>
+                        <td className="px-4 py-4">
+                          <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
+                            !product.isActive
+                              ? 'bg-neutral-200 text-neutral-700'
+                              : product.stock === 0
+                                ? 'bg-red-100 text-red-800'
+                                : product.stock <= 5
+                                  ? 'bg-amber-100 text-amber-800'
+                                  : 'bg-emerald-100 text-emerald-800'
+                          }`}>
+                            {!product.isActive ? 'Inactive' : product.stock === 0 ? 'Out of stock' : product.stock <= 5 ? 'Low stock' : 'Active'}
+                          </span>
+                        </td>
+                        <td className="px-6 py-4">
+                          <div className="flex justify-end gap-3 whitespace-nowrap">
+                            <button
+                              type="button"
+                              onClick={() => openEditProductForm(product)}
+                              className="font-semibold text-emerald-800 hover:text-emerald-950"
+                            >
+                              Edit
+                            </button>
+                            <button
+                              type="button"
+                              disabled={updateProduct.isPending}
+                              onClick={() => handleProductStatus(product)}
+                              className="font-semibold text-neutral-600 hover:text-neutral-950 disabled:opacity-50"
+                            >
+                              {product.isActive ? 'Deactivate' : 'Activate'}
+                            </button>
+                          </div>
+                        </td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            )}
+          </div>
+        </section>
+      </div>
+
+      <ProductFormDrawer
+        key={isProductFormOpen ? editingProduct?.id ?? 'new' : 'closed'}
+        isOpen={isProductFormOpen}
+        onClose={closeProductForm}
+        product={editingProduct}
+      />
+    </main>
+  );
+}

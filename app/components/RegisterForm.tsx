@@ -3,7 +3,7 @@
 import { useState } from 'react'
 import { useRouter } from 'next/navigation'
 import { signIn } from 'next-auth/react'
-import { useRegisterUserMutation } from '@/lib/generated'
+import { SignupRole, useRegisterUserMutation } from '@/lib/generated'
 
 export default function RegisterForm() {
   const router = useRouter()
@@ -13,7 +13,7 @@ export default function RegisterForm() {
   const [username, setUsername] = useState('')
   const [email, setEmail] = useState('')
   const [password, setPassword] = useState('')
-  const [role, setRole] = useState<'USER' | 'SELLER'>('USER')
+  const [role, setRole] = useState<SignupRole>(SignupRole.User)
   const [storeName, setStoreName] = useState('')
   
   
@@ -37,6 +37,13 @@ export default function RegisterForm() {
       }
     },
   })
+  const registrationError = validationError ?? (
+    graphQLError instanceof Error
+      ? graphQLError.message
+      : graphQLError
+        ? 'Registration failed. Please try again.'
+        : null
+  )
 
   const handleSubmit = (e: React.FormEvent) => {
     e.preventDefault()
@@ -49,7 +56,14 @@ export default function RegisterForm() {
     }
 
    
-    registerUser({ email, username, name, password, role, storeName: role === 'SELLER' ? storeName : null })
+    registerUser({
+      email,
+      username,
+      name,
+      password,
+      role,
+      storeName: role === SignupRole.Seller ? storeName : null,
+    })
   }
 
   return (
@@ -62,9 +76,9 @@ export default function RegisterForm() {
       </div>
 
       
-      {(validationError || graphQLError) && (
+      {registrationError && (
         <div className="p-3 text-sm text-red-600 bg-red-50 border border-red-150 rounded-md">
-          {validationError || graphQLError?.message}
+          {registrationError}
         </div>
       )}
 
@@ -75,7 +89,7 @@ export default function RegisterForm() {
           </label>
           <select
             value={role}
-            onChange={(e) => setRole(e.target.value as 'USER' | 'SELLER')}
+            onChange={(e) => setRole(e.target.value as SignupRole)}
             className="w-full px-3 py-2 border border-gray-300 rounded-md text-sm shadow-sm focus:outline-none focus:ring-2 focus:ring-emerald-500"
           >
             <option value="USER">Customer</option>
@@ -83,7 +97,7 @@ export default function RegisterForm() {
           </select>
         </div>
 
-        {role === 'SELLER' && <div>
+        {role === SignupRole.Seller && <div>
           <label className="block text-xs font-semibold text-gray-700 uppercase tracking-wider mb-1">
             Store Name
           </label>

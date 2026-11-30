@@ -33,6 +33,7 @@ export const GET_PRODUCTS = gql`
       category
       price
       description
+      imageUrl
       stock
       isActive
       storeId

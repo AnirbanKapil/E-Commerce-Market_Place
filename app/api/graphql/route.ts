@@ -5,14 +5,17 @@ import { authOptions } from "../auth/[...nextauth]/options";
 import { getServerSession } from "next-auth/next"
 import { schema } from '@/graphql'
 import  prisma from "@/lib/prisma"
+import { GraphQLError } from 'graphql'
 
 
 
 const server = new ApolloServer({
   schema,
-  formatError: (formattedError, error: any) => {
-  
-    if (error.originalError?.code === 'P2002') {
+  formatError: (formattedError, error: unknown) => {
+    const originalError = error instanceof GraphQLError ? error.originalError : undefined
+    const errorCode = originalError && 'code' in originalError ? originalError.code : undefined
+
+    if (errorCode === 'P2002') {
       return {
         ...formattedError,
         message: 'This account username or email is already taken. Please try another one.',
@@ -20,7 +23,7 @@ const server = new ApolloServer({
     }
 
     
-    if (error.originalError?.code === 'P2025') {
+    if (errorCode === 'P2025') {
       return {
         ...formattedError,
         message: 'The requested item could not be found in our store inventory.',
@@ -39,18 +42,24 @@ const server = new ApolloServer({
 });
 
 const handler = startServerAndCreateNextHandler<NextRequest>(server, {
-  context: async (req) => {
+  context: async () => {
   
     const session = await getServerSession(authOptions)
      return {
       prisma,
       session,
-      user: session?.user ? {
-        id: session?.user?.id,
-        role: session?.user?.role, 
+      user: session?.user?.id && session.user.role ? {
+        id: session.user.id,
+        role: session.user.role,
       } : undefined,
     };
   },
 });
 
-export { handler as GET, handler as POST };
+export async function GET(request: NextRequest): Promise<Response> {
+  return handler(request);
+}
+
+export async function POST(request: NextRequest): Promise<Response> {
+  return handler(request);
+}

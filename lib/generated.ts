@@ -221,7 +221,7 @@ export type RegisterUserMutation = { __typename?: 'Mutation', register: { __type
 export type GetProductsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, stock: number, isActive: boolean, storeId?: string | null }> };
+export type GetProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, stock: number, isActive: boolean, storeId?: string | null }> };
 
 export type GetMyStoreQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -398,6 +398,7 @@ export const GetProductsDocument = new TypedDocumentString(`
     category
     price
     description
+    imageUrl
     stock
     isActive
     storeId
