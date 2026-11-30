@@ -65,7 +65,7 @@ export default function CreateProductDrawer({ isOpen, onClose }: CreateProductDr
 
           <form onSubmit={handleSubmit} className="mt-6 space-y-4">
             {/* Context Custom Error Catching Formatter Output */}
-            {error && (
+            {error != null && (
               <div className="rounded-md bg-red-50 p-3 dark:bg-red-950/30">
                 <p className="text-xs font-medium text-red-800 dark:text-red-400">
                   {error instanceof Error ? error.message : 'Failed to establish inventory record.'}
@@ -108,7 +108,7 @@ export default function CreateProductDrawer({ isOpen, onClose }: CreateProductDr
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Price ($)</label>
+                <label className="block text-xs font-semibold uppercase tracking-wider text-neutral-600 dark:text-neutral-400">Price (INR)</label>
                 <input
                   type="number"
                   step="0.01"
