@@ -165,12 +165,18 @@ export type Query = {
   me?: Maybe<User>;
   myOrders: Array<Order>;
   mySellerFulfillments: Array<OrderFulfillment>;
+  mySellerSalesOverview: SellerSalesOverview;
   myStore?: Maybe<Store>;
   product?: Maybe<Product>;
   products: Array<Product>;
   store?: Maybe<Store>;
   stores: Array<Store>;
   users: Array<User>;
+};
+
+
+export type QueryMySellerSalesOverviewArgs = {
+  range?: SellerSalesRange;
 };
 
 
@@ -193,6 +199,42 @@ export enum Role {
   Seller = 'SELLER',
   User = 'USER'
 }
+
+export type SellerSalesDay = {
+  __typename?: 'SellerSalesDay';
+  date: Scalars['String']['output'];
+  grossSales: Scalars['Float']['output'];
+  orderCount: Scalars['Int']['output'];
+};
+
+export type SellerSalesOverview = {
+  __typename?: 'SellerSalesOverview';
+  dailySales: Array<SellerSalesDay>;
+  summary: SellerSalesSummary;
+  topProducts: Array<SellerTopProduct>;
+};
+
+export enum SellerSalesRange {
+  Days_7 = 'DAYS_7',
+  Days_30 = 'DAYS_30',
+  Days_90 = 'DAYS_90'
+}
+
+export type SellerSalesSummary = {
+  __typename?: 'SellerSalesSummary';
+  averageOrderValue: Scalars['Float']['output'];
+  grossSales: Scalars['Float']['output'];
+  orderCount: Scalars['Int']['output'];
+  unitsSold: Scalars['Int']['output'];
+};
+
+export type SellerTopProduct = {
+  __typename?: 'SellerTopProduct';
+  grossSales: Scalars['Float']['output'];
+  productId: Scalars['String']['output'];
+  productName: Scalars['String']['output'];
+  unitsSold: Scalars['Int']['output'];
+};
 
 export enum SignupRole {
   Seller = 'SELLER',
@@ -297,6 +339,13 @@ export type GetMySellerFulfillmentsQueryVariables = Exact<{ [key: string]: never
 
 
 export type GetMySellerFulfillmentsQuery = { __typename?: 'Query', mySellerFulfillments: Array<{ __typename?: 'OrderFulfillment', id: string, orderId: string, status: FulfillmentStatus, createdAt: string, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: number, product: { __typename?: 'Product', id: string, name: string } }> }> };
+
+export type GetMySellerSalesOverviewQueryVariables = Exact<{
+  range: SellerSalesRange;
+}>;
+
+
+export type GetMySellerSalesOverviewQuery = { __typename?: 'Query', mySellerSalesOverview: { __typename?: 'SellerSalesOverview', summary: { __typename?: 'SellerSalesSummary', grossSales: number, orderCount: number, unitsSold: number, averageOrderValue: number }, dailySales: Array<{ __typename?: 'SellerSalesDay', date: string, grossSales: number, orderCount: number }>, topProducts: Array<{ __typename?: 'SellerTopProduct', productId: string, productName: string, unitsSold: number, grossSales: number }> } };
 
 export type UpdateSellerFulfillmentStatusMutationVariables = Exact<{
   id: Scalars['String']['input'];
@@ -661,6 +710,46 @@ export const useGetMySellerFulfillmentsQuery = <
       {
     queryKey: variables === undefined ? ['GetMySellerFulfillments'] : ['GetMySellerFulfillments', variables],
     queryFn: useCustomFetcher<GetMySellerFulfillmentsQuery, GetMySellerFulfillmentsQueryVariables>(GetMySellerFulfillmentsDocument, variables),
+    ...options
+  }
+    )};
+
+export const GetMySellerSalesOverviewDocument = new TypedDocumentString(`
+    query GetMySellerSalesOverview($range: SellerSalesRange!) {
+  mySellerSalesOverview(range: $range) {
+    summary {
+      grossSales
+      orderCount
+      unitsSold
+      averageOrderValue
+    }
+    dailySales {
+      date
+      grossSales
+      orderCount
+    }
+    topProducts {
+      productId
+      productName
+      unitsSold
+      grossSales
+    }
+  }
+}
+    `);
+
+export const useGetMySellerSalesOverviewQuery = <
+      TData = GetMySellerSalesOverviewQuery,
+      TError = unknown
+    >(
+      variables: GetMySellerSalesOverviewQueryVariables,
+      options?: Omit<UseQueryOptions<GetMySellerSalesOverviewQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMySellerSalesOverviewQuery, TError, TData>['queryKey'] }
+    ) => {
+
+    return useQuery<GetMySellerSalesOverviewQuery, TError, TData>(
+      {
+    queryKey: ['GetMySellerSalesOverview', variables],
+    queryFn: useCustomFetcher<GetMySellerSalesOverviewQuery, GetMySellerSalesOverviewQueryVariables>(GetMySellerSalesOverviewDocument, variables),
     ...options
   }
     )};

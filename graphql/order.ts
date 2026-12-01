@@ -21,6 +21,38 @@ export const orderTypeDefs = gql`
     CANCELLED
   }
 
+  enum SellerSalesRange {
+    DAYS_7
+    DAYS_30
+    DAYS_90
+  }
+
+  type SellerSalesSummary {
+    grossSales: Float!
+    orderCount: Int!
+    unitsSold: Int!
+    averageOrderValue: Float!
+  }
+
+  type SellerSalesDay {
+    date: String!
+    grossSales: Float!
+    orderCount: Int!
+  }
+
+  type SellerTopProduct {
+    productId: String!
+    productName: String!
+    unitsSold: Int!
+    grossSales: Float!
+  }
+
+  type SellerSalesOverview {
+    summary: SellerSalesSummary!
+    dailySales: [SellerSalesDay!]!
+    topProducts: [SellerTopProduct!]!
+  }
+
   type CartItem {
     id: String!
     quantity: Int!
@@ -55,6 +87,7 @@ export const orderTypeDefs = gql`
     cart: [CartItem!]!
     myOrders: [Order!]!
     mySellerFulfillments: [OrderFulfillment!]!
+    mySellerSalesOverview(range: SellerSalesRange! = DAYS_30): SellerSalesOverview!
   }
 
   extend type Mutation {
@@ -84,6 +117,41 @@ interface CheckoutCartItem {
     isActive: boolean
     storeId: string | null
   }
+}
+
+type SellerSalesRange = 'DAYS_7' | 'DAYS_30' | 'DAYS_90'
+
+interface SellerSalesSummaryRow {
+  grossSales: number
+  orderCount: number
+  unitsSold: number
+}
+
+interface SellerSalesDayRow {
+  date: string
+  grossSales: number
+  orderCount: number
+}
+
+interface SellerTopProductRow {
+  productId: string
+  productName: string
+  unitsSold: number
+  grossSales: number
+}
+
+const sellerSalesRangeDays: Record<SellerSalesRange, number> = {
+  DAYS_7: 7,
+  DAYS_30: 30,
+  DAYS_90: 90,
+}
+
+function getUtcDayKeys(start: Date, count: number): string[] {
+  return Array.from({ length: count }, (_, index) => {
+    const day = new Date(start)
+    day.setUTCDate(day.getUTCDate() + index)
+    return day.toISOString().slice(0, 10)
+  })
 }
 
 export const orderResolvers = {
@@ -125,7 +193,105 @@ export const orderResolvers = {
         include: { items: { include: { product: true } } },
         orderBy: { createdAt: 'desc' },
       })
-    }
+    },
+    mySellerSalesOverview: async (
+      _parent: unknown,
+      { range = 'DAYS_30' }: { range?: SellerSalesRange },
+      context: SellerOrderContext,
+    ) => {
+      if (!context.user?.id || context.user.role !== 'SELLER') {
+        throw new Error('Only sellers can view their sales overview')
+      }
+
+      const store = await context.prisma.store.findUnique({
+        where: { userId: context.user.id },
+        select: { id: true },
+      })
+      if (!store) throw new Error('Seller store not found')
+
+      const dayCount = sellerSalesRangeDays[range]
+      const now = new Date()
+      const start = new Date(Date.UTC(now.getUTCFullYear(), now.getUTCMonth(), now.getUTCDate()))
+      start.setUTCDate(start.getUTCDate() - dayCount + 1)
+      const periodEnd = now.toISOString().slice(0, 23)
+      const periodStart = start.toISOString().slice(0, 23)
+      const dailySalesDays = getUtcDayKeys(start, dayCount)
+
+      const [summaryRows, dailyRows, topProductRows]: [
+        SellerSalesSummaryRow[],
+        SellerSalesDayRow[],
+        SellerTopProductRow[],
+      ] = await Promise.all([
+        context.prisma.$queryRaw<SellerSalesSummaryRow[]>`
+          SELECT
+            COALESCE(SUM(oi."price" * oi."quantity"), 0)::double precision AS "grossSales",
+            COUNT(DISTINCT f."id")::integer AS "orderCount",
+            COALESCE(SUM(oi."quantity"), 0)::integer AS "unitsSold"
+          FROM "OrderFulfillment" f
+          INNER JOIN "OrderItem" oi ON oi."fulfillmentId" = f."id"
+          WHERE f."storeId" = ${store.id}
+            AND f."status" <> 'CANCELLED'::"FulfillmentStatus"
+            AND f."createdAt" >= ${periodStart}::timestamp
+            AND f."createdAt" < ${periodEnd}::timestamp
+        `,
+        context.prisma.$queryRaw<SellerSalesDayRow[]>`
+          SELECT
+            to_char(date_trunc('day', f."createdAt"), 'YYYY-MM-DD') AS "date",
+            SUM(oi."price" * oi."quantity")::double precision AS "grossSales",
+            COUNT(DISTINCT f."id")::integer AS "orderCount"
+          FROM "OrderFulfillment" f
+          INNER JOIN "OrderItem" oi ON oi."fulfillmentId" = f."id"
+          WHERE f."storeId" = ${store.id}
+            AND f."status" <> 'CANCELLED'::"FulfillmentStatus"
+            AND f."createdAt" >= ${periodStart}::timestamp
+            AND f."createdAt" < ${periodEnd}::timestamp
+          GROUP BY date_trunc('day', f."createdAt")
+          ORDER BY date_trunc('day', f."createdAt")
+        `,
+        context.prisma.$queryRaw<SellerTopProductRow[]>`
+          SELECT
+            p."id" AS "productId",
+            p."name" AS "productName",
+            SUM(oi."quantity")::integer AS "unitsSold",
+            SUM(oi."price" * oi."quantity")::double precision AS "grossSales"
+          FROM "OrderFulfillment" f
+          INNER JOIN "OrderItem" oi ON oi."fulfillmentId" = f."id"
+          INNER JOIN "Product" p ON p."id" = oi."productId"
+          WHERE f."storeId" = ${store.id}
+            AND f."status" <> 'CANCELLED'::"FulfillmentStatus"
+            AND f."createdAt" >= ${periodStart}::timestamp
+            AND f."createdAt" < ${periodEnd}::timestamp
+          GROUP BY p."id", p."name"
+          ORDER BY SUM(oi."quantity") DESC, SUM(oi."price" * oi."quantity") DESC
+          LIMIT 5
+        `,
+      ])
+
+      const summary = summaryRows[0]
+      const orderCount = summary?.orderCount ?? 0
+      const grossSales = summary?.grossSales ?? 0
+      const dailySalesByDate = new Map<string, SellerSalesDayRow>(
+        dailyRows.map((day): [string, SellerSalesDayRow] => [day.date, day]),
+      )
+
+      return {
+        summary: {
+          grossSales,
+          orderCount,
+          unitsSold: summary?.unitsSold ?? 0,
+          averageOrderValue: orderCount > 0 ? grossSales / orderCount : 0,
+        },
+        dailySales: dailySalesDays.map((date) => {
+          const day = dailySalesByDate.get(date)
+          return {
+            date,
+            grossSales: day?.grossSales ?? 0,
+            orderCount: day?.orderCount ?? 0,
+          }
+        }),
+        topProducts: topProductRows,
+      }
+    },
   },
   Mutation: {
     addToCart: async (

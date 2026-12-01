@@ -4,12 +4,18 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { GetMySellerFulfillmentsQuery, GetProductsQuery } from '@/lib/generated';
+import type {
+  GetMySellerFulfillmentsQuery,
+  GetMySellerSalesOverviewQuery,
+  GetProductsQuery,
+} from '@/lib/generated';
 import {
   FulfillmentStatus,
   useGetMySellerFulfillmentsQuery,
+  SellerSalesRange,
   useGetMyStoreQuery,
   useGetProductsQuery,
+  useGetMySellerSalesOverviewQuery,
   useUpdateSellerFulfillmentStatusMutation,
   useUpdateProductMutation,
   useUpdateStoreMutation,
@@ -18,6 +24,7 @@ import ProductFormDrawer from '@/app/components/ProductFormDrawer';
 
 type SellerProduct = GetProductsQuery['products'][number];
 type SellerFulfillment = GetMySellerFulfillmentsQuery['mySellerFulfillments'][number];
+type SellerSalesOverview = GetMySellerSalesOverviewQuery['mySellerSalesOverview'];
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -25,6 +32,14 @@ const currency = new Intl.NumberFormat('en-IN', {
   maximumFractionDigits: 2,
 });
 const emptyProducts: SellerProduct[] = [];
+
+function formatSalesDay(day: string): string {
+  const [year, month, date] = day.split('-').map(Number);
+  return new Date(year, month - 1, date).toLocaleDateString('en-IN', {
+    day: 'numeric',
+    month: 'short',
+  });
+}
 
 export default function SellerWorkspacePage() {
   const { data: session, status: sessionStatus } = useSession();
@@ -35,7 +50,8 @@ export default function SellerWorkspacePage() {
   const [storeError, setStoreError] = useState<string | null>(null);
   const [productActionError, setProductActionError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
-  const [activeSection, setActiveSection] = useState<'catalog' | 'orders'>('catalog');
+  const [activeSection, setActiveSection] = useState<'catalog' | 'orders' | 'sales'>('catalog');
+  const [salesRange, setSalesRange] = useState<SellerSalesRange>(SellerSalesRange.Days_30);
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<SellerProduct | null>(null);
 
@@ -44,6 +60,10 @@ export default function SellerWorkspacePage() {
   const fulfillmentsQuery = useGetMySellerFulfillmentsQuery(undefined, {
     enabled: isSeller && activeSection === 'orders',
   });
+  const salesQuery = useGetMySellerSalesOverviewQuery(
+    { range: salesRange },
+    { enabled: isSeller && activeSection === 'sales' },
+  );
   const store = storeQuery.data?.myStore;
   const storeName = storeNameOverride ?? store?.name ?? '';
   const storeErrorMessage = storeQuery.error
@@ -167,6 +187,15 @@ export default function SellerWorkspacePage() {
     : updateFulfillment.error instanceof Error
       ? updateFulfillment.error.message
       : null;
+  const salesErrorMessage = salesQuery.error
+    ? salesQuery.error instanceof Error
+      ? salesQuery.error.message
+      : 'Unable to load your sales overview.'
+    : null;
+  const salesOverview: SellerSalesOverview | undefined = salesQuery.data?.mySellerSalesOverview;
+  const salesDailyRows = salesOverview?.dailySales ?? [];
+  const maxDailyGrossSales = Math.max(1, ...salesDailyRows.map((day) => day.grossSales));
+  const salesDateLabelStep = Math.max(1, Math.ceil(salesDailyRows.length / 6));
 
   const nextFulfillmentStatus = (fulfillment: SellerFulfillment) => {
     if (fulfillment.status === FulfillmentStatus.Pending) return FulfillmentStatus.Processing;
@@ -191,7 +220,7 @@ export default function SellerWorkspacePage() {
                 {store?.name || 'Set up your store'}
               </h1>
               <p className="mt-2 text-sm text-neutral-600">
-                Manage your store profile, products, and inventory in one place.
+                Manage your store profile, products, orders, and sales overview in one place.
               </p>
             </div>
             <button
@@ -257,6 +286,19 @@ export default function SellerWorkspacePage() {
             }`}
           >
             Orders
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'sales'}
+            onClick={() => setActiveSection('sales')}
+            className={`border-b-2 px-4 py-3 text-sm font-semibold ${
+              activeSection === 'sales'
+                ? 'border-emerald-700 text-emerald-900'
+                : 'border-transparent text-neutral-500 hover:text-neutral-900'
+            }`}
+          >
+            Sales
           </button>
         </div>
 
@@ -398,7 +440,7 @@ export default function SellerWorkspacePage() {
             )}
           </div>
         </section>
-        ) : (
+        ) : activeSection === 'orders' ? (
           <section aria-label="Seller orders" className="space-y-5">
             <div>
               <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Fulfillment</p>
@@ -491,6 +533,134 @@ export default function SellerWorkspacePage() {
                 </p>
               </div>
             )}
+          </section>
+        ) : (
+          <section aria-label="Seller sales overview" className="space-y-6">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-end sm:justify-between">
+              <div>
+                <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Sales overview</p>
+                <h2 className="mt-2 text-xl font-semibold">Your store performance</h2>
+                <p className="mt-1 max-w-2xl text-sm text-neutral-600">
+                  Gross order value from non-cancelled store orders. This is not confirmed paid revenue and does not subtract fees.
+                </p>
+              </div>
+              <div className="flex gap-2" aria-label="Sales date range">
+                {([
+                  [SellerSalesRange.Days_7, '7 days'],
+                  [SellerSalesRange.Days_30, '30 days'],
+                  [SellerSalesRange.Days_90, '90 days'],
+                ] as const).map(([range, label]) => (
+                  <button
+                    key={range}
+                    type="button"
+                    aria-pressed={salesRange === range}
+                    onClick={() => setSalesRange(range)}
+                    className={`rounded-full border px-3 py-2 text-sm font-semibold transition ${
+                      salesRange === range
+                        ? 'border-emerald-700 bg-emerald-700 text-white'
+                        : 'border-[#d8d5cc] bg-[#f8f6f0] text-neutral-700 hover:bg-white'
+                    }`}
+                  >
+                    {label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            {salesErrorMessage && (
+              <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                {salesErrorMessage}
+              </p>
+            )}
+
+            {salesQuery.isLoading ? (
+              <p className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-10 text-center text-sm text-neutral-500">
+                Loading your sales overview…
+              </p>
+            ) : salesOverview ? (
+              <>
+                <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
+                  {[
+                    ['Gross sales', currency.format(salesOverview.summary.grossSales), 'Before fees and payment reconciliation'],
+                    ['Store orders', salesOverview.summary.orderCount.toLocaleString('en-IN'), 'Non-cancelled seller fulfillments'],
+                    ['Units sold', salesOverview.summary.unitsSold.toLocaleString('en-IN'), 'Across your products'],
+                    ['Avg. store order', currency.format(salesOverview.summary.averageOrderValue), 'Gross sales divided by store orders'],
+                  ].map(([label, value, caption]) => (
+                    <article key={label} className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5">
+                      <p className="text-xs font-bold uppercase tracking-[0.12em] text-neutral-500">{label}</p>
+                      <p className="mt-3 text-2xl font-semibold">{value}</p>
+                      <p className="mt-1 text-xs text-neutral-500">{caption}</p>
+                    </article>
+                  ))}
+                </div>
+
+                <div className="grid gap-6 lg:grid-cols-[minmax(0,2fr)_minmax(0,1fr)]">
+                  <article className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-6">
+                    <h3 className="font-semibold">Daily gross sales</h3>
+                    <p className="mt-1 text-sm text-neutral-500">UTC calendar days · {salesRange.replace('DAYS_', '')}-day view</p>
+                    <div className="mt-6 overflow-x-auto">
+                      <div
+                        role="img"
+                        aria-label="Daily gross sales bar chart"
+                        className="flex h-48 min-w-[700px] items-end gap-1 border-b border-[#d8d5cc] px-1"
+                        style={{ minWidth: `${Math.max(700, salesDailyRows.length * 14)}px` }}
+                      >
+                        {salesDailyRows.map((day, index) => {
+                          const showDate = index % salesDateLabelStep === 0 || index === salesDailyRows.length - 1;
+                          const barHeight = day.grossSales > 0
+                            ? Math.max(4, (day.grossSales / maxDailyGrossSales) * 100)
+                            : 0;
+                          return (
+                            <div
+                              key={day.date}
+                              className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
+                              title={`${formatSalesDay(day.date)}: ${currency.format(day.grossSales)}`}
+                            >
+                              <div
+                                className="w-full max-w-8 rounded-t bg-emerald-700"
+                                style={{ height: `${barHeight}%` }}
+                              />
+                              <span className="h-7 pt-2 text-[10px] text-neutral-500">
+                                {showDate ? formatSalesDay(day.date) : ''}
+                              </span>
+                            </div>
+                          );
+                        })}
+                      </div>
+                    </div>
+                    {!salesOverview.summary.orderCount && (
+                      <p className="mt-4 text-sm text-neutral-500">No sales in this period yet.</p>
+                    )}
+                  </article>
+
+                  <article className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-6">
+                    <h3 className="font-semibold">Best-selling products</h3>
+                    {salesOverview.topProducts.length ? (
+                      <ol className="mt-4 divide-y divide-[#e5e2d9]">
+                        {salesOverview.topProducts.map((product, index) => (
+                          <li key={product.productId} className="flex items-start justify-between gap-3 py-3">
+                            <div className="flex min-w-0 gap-3">
+                              <span className="text-sm font-semibold text-neutral-400">{index + 1}</span>
+                              <div className="min-w-0">
+                                <p className="truncate text-sm font-medium">{product.productName}</p>
+                                <p className="mt-1 text-xs text-neutral-500">
+                                  {product.unitsSold.toLocaleString('en-IN')} units
+                                </p>
+                              </div>
+                            </div>
+                            <span className="shrink-0 text-sm font-semibold">
+                              {currency.format(product.grossSales)}
+                            </span>
+                          </li>
+                        ))}
+                      </ol>
+                    ) : (
+                      <p className="mt-4 text-sm text-neutral-500">Your best-selling products will appear here after your first sale.</p>
+                    )}
+                  </article>
+                </div>
+              </>
+            ) : null}
           </section>
         )}
       </div>

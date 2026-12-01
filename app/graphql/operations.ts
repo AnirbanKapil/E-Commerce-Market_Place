@@ -133,6 +133,30 @@ export const GET_MY_SELLER_FULFILLMENTS = gql`
   }
 `
 
+export const GET_MY_SELLER_SALES_OVERVIEW = gql`
+  query GetMySellerSalesOverview($range: SellerSalesRange!) {
+    mySellerSalesOverview(range: $range) {
+      summary {
+        grossSales
+        orderCount
+        unitsSold
+        averageOrderValue
+      }
+      dailySales {
+        date
+        grossSales
+        orderCount
+      }
+      topProducts {
+        productId
+        productName
+        unitsSold
+        grossSales
+      }
+    }
+  }
+`
+
 export const UPDATE_SELLER_FULFILLMENT_STATUS = gql`
   mutation UpdateSellerFulfillmentStatus($id: String!, $status: FulfillmentStatus!) {
     updateSellerFulfillmentStatus(id: $id, status: $status) {
