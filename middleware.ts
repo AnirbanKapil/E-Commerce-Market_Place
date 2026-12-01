@@ -20,7 +20,8 @@ export default withAuth(
           pathname.startsWith("/products/") ||
           pathname === "/login" || 
           pathname === "/register" ||
-          pathname === "/become-seller"
+          pathname === "/become-seller" ||
+          pathname === "/become-seller/start"
         ) {
           return true
         }
