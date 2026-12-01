@@ -28,6 +28,7 @@ export type Mutation = {
   __typename?: 'Mutation';
   _empty?: Maybe<Scalars['String']['output']>;
   addToCart: CartItem;
+  becomeSeller: Store;
   checkout: Order;
   createProduct: Product;
   register: User;
@@ -39,6 +40,11 @@ export type Mutation = {
 export type MutationAddToCartArgs = {
   productId: Scalars['String']['input'];
   quantity: Scalars['Int']['input'];
+};
+
+
+export type MutationBecomeSellerArgs = {
+  storeName: Scalars['String']['input'];
 };
 
 
@@ -253,6 +259,13 @@ export type UpdateStoreMutationVariables = Exact<{
 
 
 export type UpdateStoreMutation = { __typename?: 'Mutation', updateStore: { __typename?: 'Store', id: string, name: string, updatedAt: string } };
+
+export type BecomeSellerMutationVariables = Exact<{
+  storeName: Scalars['String']['input'];
+}>;
+
+
+export type BecomeSellerMutation = { __typename?: 'Mutation', becomeSeller: { __typename?: 'Store', id: string, name: string } };
 
 export type GetStorefrontProductsQueryVariables = Exact<{
   input?: InputMaybe<ProductsFilterInput>;
@@ -550,6 +563,28 @@ export const useUpdateStoreMutation = <
       {
     mutationKey: ['UpdateStore'],
     mutationFn: (variables?: UpdateStoreMutationVariables) => useCustomFetcher<UpdateStoreMutation, UpdateStoreMutationVariables>(UpdateStoreDocument, variables)(),
+    ...options
+  }
+    )};
+
+export const BecomeSellerDocument = new TypedDocumentString(`
+    mutation BecomeSeller($storeName: String!) {
+  becomeSeller(storeName: $storeName) {
+    id
+    name
+  }
+}
+    `);
+
+export const useBecomeSellerMutation = <
+      TError = unknown,
+      TContext = unknown
+    >(options?: UseMutationOptions<BecomeSellerMutation, TError, BecomeSellerMutationVariables, TContext>) => {
+    
+    return useMutation<BecomeSellerMutation, TError, BecomeSellerMutationVariables, TContext>(
+      {
+    mutationKey: ['BecomeSeller'],
+    mutationFn: (variables?: BecomeSellerMutationVariables) => useCustomFetcher<BecomeSellerMutation, BecomeSellerMutationVariables>(BecomeSellerDocument, variables)(),
     ...options
   }
     )};

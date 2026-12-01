@@ -61,8 +61,20 @@ export const authOptions: NextAuthOptions = {
         token.username = (user as any).username
         token.role = (user as any).role
       }
+      else if (trigger === "update" && token.id) {
+        const dbUser = await prisma.user.findUnique({
+          where: { id: token.id },
+          select: { role: true, username: true },
+        })
+        if (dbUser) {
+          token.role = dbUser.role
+          token.username = dbUser.username
+        }
+      }
       else if (trigger === "signUp" || !token.role) {
-        const dbUser = await prisma.user.findUnique({ where: { email: token.email! } })
+        const dbUser = token.email
+          ? await prisma.user.findUnique({ where: { email: token.email } })
+          : null
         if (dbUser) token.role = dbUser.role
       }
       return token

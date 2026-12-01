@@ -2,6 +2,7 @@
 import { gql } from 'graphql-tag'
 import prisma from '@/lib/prisma'
 import bcrypt from 'bcryptjs'
+import type { Prisma } from '@/app/generated/prisma/client'
 
 
 export const userTypeDefs = gql`
@@ -39,6 +40,7 @@ export const userTypeDefs = gql`
   extend type Mutation {
     register(email: String!, username: String!, name: String!, password: String!, role: SignupRole = USER, storeName: String): User!
     updateStore(name: String!): Store!
+    becomeSeller(storeName: String!): Store!
   }
 `
 
@@ -89,6 +91,32 @@ export const userResolvers = {
         where: { userId: context.user.id },
         create: { name: cleanName, userId: context.user.id },
         update: { name: cleanName },
+      })
+    },
+    becomeSeller: async (
+      _parent: unknown,
+      { storeName }: { storeName: string },
+      context: { user?: { id?: string }; prisma: typeof prisma },
+    ) => {
+      const userId = context.user?.id
+      if (!userId) throw new Error('Not authenticated')
+
+      const cleanName = storeName.trim()
+      if (!cleanName) throw new Error('Store name cannot be empty')
+      if (cleanName.length > 100) throw new Error('Store name cannot exceed 100 characters')
+
+      return context.prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+        const promotion = await transaction.user.updateMany({
+          where: { id: userId, role: 'USER' },
+          data: { role: 'SELLER' },
+        })
+        if (promotion.count !== 1) {
+          throw new Error('Only customer accounts can become sellers')
+        }
+
+        return transaction.store.create({
+          data: { name: cleanName, userId },
+        })
       })
     }
   },

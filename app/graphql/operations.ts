@@ -103,3 +103,12 @@ export const UPDATE_STORE_MUTATION = gql`
   }
 `
 
+export const BECOME_SELLER_MUTATION = gql`
+  mutation BecomeSeller($storeName: String!) {
+    becomeSeller(storeName: $storeName) {
+      id
+      name
+    }
+  }
+`
+

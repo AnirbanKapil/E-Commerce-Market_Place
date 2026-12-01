@@ -15,6 +15,11 @@ export default function Navbar() {
         {session?.user?.role === 'SELLER' && (
           <Link href="/dashboard" className="text-sm text-gray-300 hover:text-white">Seller workspace</Link>
         )}
+        {status !== 'loading' && (!session || session.user?.role === 'USER') && (
+          <Link href="/become-seller" className="text-sm text-emerald-300 hover:text-emerald-100">
+            Become a seller
+          </Link>
+        )}
         {status === 'loading' ? (
           <span className="text-gray-400 text-sm">Validating session...</span>
         ) : session ? (
