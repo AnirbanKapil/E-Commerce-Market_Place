@@ -12,7 +12,6 @@ datasource db {
   provider = "postgresql"
 }
 
-
 model Account {
   id                String  @id @default(cuid())
   userId            String
@@ -33,19 +32,19 @@ model Account {
 }
 
 model Product {
-  id          String   @id @default(cuid())
+  id          String      @id @default(cuid())
   name        String
   description String
   category    String
-  price       Float    
+  price       Float
   imageUrl    String?
-  stock       Int      @default(0)
-  createdAt   DateTime @default(now())
+  stock       Int         @default(0)
+  createdAt   DateTime    @default(now())
   cartItems   CartItem[]
   orderItems  OrderItem[]
-  isActive    Boolean  @default(true)
+  isActive    Boolean     @default(true)
   storeId     String?
-  store       Store?   @relation(fields: [storeId], references: [id])
+  store       Store?      @relation(fields: [storeId], references: [id])
 
   @@index([storeId])
   @@index([category])
@@ -66,25 +65,26 @@ model User {
   email         String?   @unique
   emailVerified DateTime?
   image         String?
-  password      String? 
+  password      String?
 
-  role          Role      @default(USER) 
+  role Role @default(USER)
 
-  accounts      Account[]
-  sessions      Session[]
-  cartItems     CartItem[]
-  orders        Order[]
-  store         Store?
+  accounts  Account[]
+  sessions  Session[]
+  cartItems CartItem[]
+  orders    Order[]
+  store     Store?
 }
 
 model Store {
-  id        String   @id @default(cuid())
-  name      String
-  createdAt DateTime @default(now())
-  updatedAt DateTime @updatedAt
-  userId    String   @unique
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
-  products  Product[]
+  id           String             @id @default(cuid())
+  name         String
+  createdAt    DateTime           @default(now())
+  updatedAt    DateTime           @updatedAt
+  userId       String             @unique
+  user         User               @relation(fields: [userId], references: [id], onDelete: Cascade)
+  products     Product[]
+  fulfillments OrderFulfillment[]
 }
 
 model CartItem {
@@ -93,38 +93,62 @@ model CartItem {
   createdAt DateTime @default(now())
   updatedAt DateTime @updatedAt
 
-  userId    String
-  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
   productId String
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Cascade)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Cascade)
 
-  @@unique([userId, productId]) 
+  @@unique([userId, productId])
 }
 
 model Order {
   id          String      @id @default(cuid())
-  totalAmount Float       
+  totalAmount Float
   status      OrderStatus @default(PENDING)
   createdAt   DateTime    @default(now())
   updatedAt   DateTime    @updatedAt
 
-  userId      String
-  user        User        @relation(fields: [userId], references: [id], onDelete: Cascade)
-  
-  items       OrderItem[]
+  userId String
+  user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  items        OrderItem[]
+  fulfillments OrderFulfillment[]
+}
+
+model OrderFulfillment {
+  id        String            @id @default(cuid())
+  status    FulfillmentStatus @default(PENDING)
+  createdAt DateTime          @default(now())
+  updatedAt DateTime          @updatedAt
+
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
+
+  storeId String
+  store   Store  @relation(fields: [storeId], references: [id], onDelete: Restrict)
+
+  items OrderItem[]
+
+  @@unique([orderId, storeId])
+  @@index([storeId, status, createdAt])
 }
 
 model OrderItem {
-  id        String   @id @default(cuid())
-  quantity  Int
-  price     Float    
+  id       String @id @default(cuid())
+  quantity Int
+  price    Float
 
-  orderId   String
-  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  orderId String
+  order   Order  @relation(fields: [orderId], references: [id], onDelete: Cascade)
 
   productId String
-  product   Product  @relation(fields: [productId], references: [id], onDelete: Restrict)
+  product   Product @relation(fields: [productId], references: [id], onDelete: Restrict)
+
+  fulfillmentId String?
+  fulfillment   OrderFulfillment? @relation(fields: [fulfillmentId], references: [id], onDelete: SetNull)
+
+  @@index([fulfillmentId])
 }
 
 model VerificationToken {
@@ -136,6 +160,14 @@ model VerificationToken {
 }
 
 enum OrderStatus {
+  PENDING
+  PROCESSING
+  SHIPPED
+  DELIVERED
+  CANCELLED
+}
+
+enum FulfillmentStatus {
   PENDING
   PROCESSING
   SHIPPED

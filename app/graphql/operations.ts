@@ -112,3 +112,43 @@ export const BECOME_SELLER_MUTATION = gql`
   }
 `
 
+export const GET_MY_SELLER_FULFILLMENTS = gql`
+  query GetMySellerFulfillments {
+    mySellerFulfillments {
+      id
+      orderId
+      status
+      createdAt
+      updatedAt
+      items {
+        id
+        quantity
+        price
+        product {
+          id
+          name
+        }
+      }
+    }
+  }
+`
+
+export const UPDATE_SELLER_FULFILLMENT_STATUS = gql`
+  mutation UpdateSellerFulfillmentStatus($id: String!, $status: FulfillmentStatus!) {
+    updateSellerFulfillmentStatus(id: $id, status: $status) {
+      id
+      status
+      updatedAt
+      items {
+        id
+        quantity
+        price
+        product {
+          id
+          name
+        }
+      }
+    }
+  }
+`
+

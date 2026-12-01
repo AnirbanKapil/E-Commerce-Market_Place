@@ -24,6 +24,14 @@ export type CartItem = {
   quantity: Scalars['Int']['output'];
 };
 
+export enum FulfillmentStatus {
+  Cancelled = 'CANCELLED',
+  Delivered = 'DELIVERED',
+  Pending = 'PENDING',
+  Processing = 'PROCESSING',
+  Shipped = 'SHIPPED'
+}
+
 export type Mutation = {
   __typename?: 'Mutation';
   _empty?: Maybe<Scalars['String']['output']>;
@@ -33,6 +41,7 @@ export type Mutation = {
   createProduct: Product;
   register: User;
   updateProduct: Product;
+  updateSellerFulfillmentStatus: OrderFulfillment;
   updateStore: Store;
 };
 
@@ -82,6 +91,12 @@ export type MutationUpdateProductArgs = {
 };
 
 
+export type MutationUpdateSellerFulfillmentStatusArgs = {
+  id: Scalars['String']['input'];
+  status: FulfillmentStatus;
+};
+
+
 export type MutationUpdateStoreArgs = {
   name: Scalars['String']['input'];
 };
@@ -93,6 +108,16 @@ export type Order = {
   items: Array<OrderItem>;
   status: OrderStatus;
   totalAmount: Scalars['Float']['output'];
+};
+
+export type OrderFulfillment = {
+  __typename?: 'OrderFulfillment';
+  createdAt: Scalars['String']['output'];
+  id: Scalars['String']['output'];
+  items: Array<OrderItem>;
+  orderId: Scalars['String']['output'];
+  status: FulfillmentStatus;
+  updatedAt: Scalars['String']['output'];
 };
 
 export type OrderItem = {
@@ -139,6 +164,7 @@ export type Query = {
   cart: Array<CartItem>;
   me?: Maybe<User>;
   myOrders: Array<Order>;
+  mySellerFulfillments: Array<OrderFulfillment>;
   myStore?: Maybe<Store>;
   product?: Maybe<Product>;
   products: Array<Product>;
@@ -266,6 +292,19 @@ export type BecomeSellerMutationVariables = Exact<{
 
 
 export type BecomeSellerMutation = { __typename?: 'Mutation', becomeSeller: { __typename?: 'Store', id: string, name: string } };
+
+export type GetMySellerFulfillmentsQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type GetMySellerFulfillmentsQuery = { __typename?: 'Query', mySellerFulfillments: Array<{ __typename?: 'OrderFulfillment', id: string, orderId: string, status: FulfillmentStatus, createdAt: string, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: number, product: { __typename?: 'Product', id: string, name: string } }> }> };
+
+export type UpdateSellerFulfillmentStatusMutationVariables = Exact<{
+  id: Scalars['String']['input'];
+  status: FulfillmentStatus;
+}>;
+
+
+export type UpdateSellerFulfillmentStatusMutation = { __typename?: 'Mutation', updateSellerFulfillmentStatus: { __typename?: 'OrderFulfillment', id: string, status: FulfillmentStatus, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: number, product: { __typename?: 'Product', id: string, name: string } }> } };
 
 export type GetStorefrontProductsQueryVariables = Exact<{
   input?: InputMaybe<ProductsFilterInput>;
@@ -585,6 +624,75 @@ export const useBecomeSellerMutation = <
       {
     mutationKey: ['BecomeSeller'],
     mutationFn: (variables?: BecomeSellerMutationVariables) => useCustomFetcher<BecomeSellerMutation, BecomeSellerMutationVariables>(BecomeSellerDocument, variables)(),
+    ...options
+  }
+    )};
+
+export const GetMySellerFulfillmentsDocument = new TypedDocumentString(`
+    query GetMySellerFulfillments {
+  mySellerFulfillments {
+    id
+    orderId
+    status
+    createdAt
+    updatedAt
+    items {
+      id
+      quantity
+      price
+      product {
+        id
+        name
+      }
+    }
+  }
+}
+    `);
+
+export const useGetMySellerFulfillmentsQuery = <
+      TData = GetMySellerFulfillmentsQuery,
+      TError = unknown
+    >(
+      variables?: GetMySellerFulfillmentsQueryVariables,
+      options?: Omit<UseQueryOptions<GetMySellerFulfillmentsQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMySellerFulfillmentsQuery, TError, TData>['queryKey'] }
+    ) => {
+
+    return useQuery<GetMySellerFulfillmentsQuery, TError, TData>(
+      {
+    queryKey: variables === undefined ? ['GetMySellerFulfillments'] : ['GetMySellerFulfillments', variables],
+    queryFn: useCustomFetcher<GetMySellerFulfillmentsQuery, GetMySellerFulfillmentsQueryVariables>(GetMySellerFulfillmentsDocument, variables),
+    ...options
+  }
+    )};
+
+export const UpdateSellerFulfillmentStatusDocument = new TypedDocumentString(`
+    mutation UpdateSellerFulfillmentStatus($id: String!, $status: FulfillmentStatus!) {
+  updateSellerFulfillmentStatus(id: $id, status: $status) {
+    id
+    status
+    updatedAt
+    items {
+      id
+      quantity
+      price
+      product {
+        id
+        name
+      }
+    }
+  }
+}
+    `);
+
+export const useUpdateSellerFulfillmentStatusMutation = <
+      TError = unknown,
+      TContext = unknown
+    >(options?: UseMutationOptions<UpdateSellerFulfillmentStatusMutation, TError, UpdateSellerFulfillmentStatusMutationVariables, TContext>) => {
+
+    return useMutation<UpdateSellerFulfillmentStatusMutation, TError, UpdateSellerFulfillmentStatusMutationVariables, TContext>(
+      {
+    mutationKey: ['UpdateSellerFulfillmentStatus'],
+    mutationFn: (variables?: UpdateSellerFulfillmentStatusMutationVariables) => useCustomFetcher<UpdateSellerFulfillmentStatusMutation, UpdateSellerFulfillmentStatusMutationVariables>(UpdateSellerFulfillmentStatusDocument, variables)(),
     ...options
   }
     )};

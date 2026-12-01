@@ -4,16 +4,20 @@ import Link from 'next/link';
 import { useMemo, useState } from 'react';
 import { useSession } from 'next-auth/react';
 import { useQueryClient } from '@tanstack/react-query';
-import type { GetProductsQuery } from '@/lib/generated';
+import type { GetMySellerFulfillmentsQuery, GetProductsQuery } from '@/lib/generated';
 import {
+  FulfillmentStatus,
+  useGetMySellerFulfillmentsQuery,
   useGetMyStoreQuery,
   useGetProductsQuery,
+  useUpdateSellerFulfillmentStatusMutation,
   useUpdateProductMutation,
   useUpdateStoreMutation,
 } from '@/lib/generated';
 import ProductFormDrawer from '@/app/components/ProductFormDrawer';
 
 type SellerProduct = GetProductsQuery['products'][number];
+type SellerFulfillment = GetMySellerFulfillmentsQuery['mySellerFulfillments'][number];
 
 const currency = new Intl.NumberFormat('en-IN', {
   style: 'currency',
@@ -31,11 +35,15 @@ export default function SellerWorkspacePage() {
   const [storeError, setStoreError] = useState<string | null>(null);
   const [productActionError, setProductActionError] = useState<string | null>(null);
   const [search, setSearch] = useState('');
+  const [activeSection, setActiveSection] = useState<'catalog' | 'orders'>('catalog');
   const [isProductFormOpen, setIsProductFormOpen] = useState(false);
   const [editingProduct, setEditingProduct] = useState<SellerProduct | null>(null);
 
   const storeQuery = useGetMyStoreQuery(undefined, { enabled: isSeller });
   const productsQuery = useGetProductsQuery(undefined, { enabled: isSeller });
+  const fulfillmentsQuery = useGetMySellerFulfillmentsQuery(undefined, {
+    enabled: isSeller && activeSection === 'orders',
+  });
   const store = storeQuery.data?.myStore;
   const storeName = storeNameOverride ?? store?.name ?? '';
   const storeErrorMessage = storeQuery.error
@@ -67,6 +75,12 @@ export default function SellerWorkspacePage() {
     },
     onError: (error) => {
       setProductActionError(error instanceof Error ? error.message : 'Unable to update product.');
+    },
+  });
+
+  const updateFulfillment = useUpdateSellerFulfillmentStatusMutation({
+    onSuccess: async () => {
+      await queryClient.invalidateQueries({ queryKey: ['GetMySellerFulfillments'] });
     },
   });
 
@@ -146,6 +160,25 @@ export default function SellerWorkspacePage() {
 
   const activeCount = products.filter((product) => product.isActive).length;
   const lowStockCount = products.filter((product) => product.isActive && product.stock <= 5).length;
+  const fulfillmentErrorMessage = fulfillmentsQuery.error
+    ? fulfillmentsQuery.error instanceof Error
+      ? fulfillmentsQuery.error.message
+      : 'Unable to load your orders.'
+    : updateFulfillment.error instanceof Error
+      ? updateFulfillment.error.message
+      : null;
+
+  const nextFulfillmentStatus = (fulfillment: SellerFulfillment) => {
+    if (fulfillment.status === FulfillmentStatus.Pending) return FulfillmentStatus.Processing;
+    if (fulfillment.status === FulfillmentStatus.Processing) return FulfillmentStatus.Shipped;
+    return null;
+  };
+
+  const fulfillmentActionLabel = (fulfillment: SellerFulfillment) => {
+    if (fulfillment.status === FulfillmentStatus.Pending) return 'Start processing';
+    if (fulfillment.status === FulfillmentStatus.Processing) return 'Mark as shipped';
+    return null;
+  };
 
   return (
     <main className="min-h-screen bg-[#e9e7e1] text-neutral-950">
@@ -198,6 +231,36 @@ export default function SellerWorkspacePage() {
           </div>
         </section>
 
+        <div role="tablist" aria-label="Seller workspace sections" className="flex gap-2 border-b border-[#d8d5cc]">
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'catalog'}
+            onClick={() => setActiveSection('catalog')}
+            className={`border-b-2 px-4 py-3 text-sm font-semibold ${
+              activeSection === 'catalog'
+                ? 'border-emerald-700 text-emerald-900'
+                : 'border-transparent text-neutral-500 hover:text-neutral-900'
+            }`}
+          >
+            Catalog
+          </button>
+          <button
+            type="button"
+            role="tab"
+            aria-selected={activeSection === 'orders'}
+            onClick={() => setActiveSection('orders')}
+            className={`border-b-2 px-4 py-3 text-sm font-semibold ${
+              activeSection === 'orders'
+                ? 'border-emerald-700 text-emerald-900'
+                : 'border-transparent text-neutral-500 hover:text-neutral-900'
+            }`}
+          >
+            Orders
+          </button>
+        </div>
+
+        {activeSection === 'catalog' ? (
         <section className="grid gap-8 lg:grid-cols-[minmax(0,1fr)_minmax(0,2fr)]">
           <div className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-6">
             <div>
@@ -335,6 +398,101 @@ export default function SellerWorkspacePage() {
             )}
           </div>
         </section>
+        ) : (
+          <section aria-label="Seller orders" className="space-y-5">
+            <div>
+              <p className="text-xs font-bold uppercase tracking-[0.14em] text-emerald-700">Fulfillment</p>
+              <h2 className="mt-2 text-xl font-semibold">Orders for your store</h2>
+              <p className="mt-1 text-sm text-neutral-600">
+                Only items sold by your store appear here. Updating fulfillment does not change the buyer’s overall order status.
+              </p>
+            </div>
+
+            {fulfillmentErrorMessage && (
+              <p role="alert" className="rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                {fulfillmentErrorMessage}
+              </p>
+            )}
+
+            {fulfillmentsQuery.isLoading ? (
+              <p className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-10 text-center text-sm text-neutral-500">
+                Loading your orders…
+              </p>
+            ) : fulfillmentsQuery.data?.mySellerFulfillments.length ? (
+              <div className="grid gap-4 lg:grid-cols-2">
+                {fulfillmentsQuery.data.mySellerFulfillments.map((fulfillment) => {
+                  const nextStatus = nextFulfillmentStatus(fulfillment);
+                  const actionLabel = fulfillmentActionLabel(fulfillment);
+                  const fulfillmentTotal = fulfillment.items.reduce(
+                    (total, item) => total + item.price * item.quantity,
+                    0,
+                  );
+
+                  return (
+                    <article
+                      key={fulfillment.id}
+                      className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-6"
+                    >
+                      <div className="flex flex-wrap items-start justify-between gap-3">
+                        <div>
+                          <p className="text-xs font-bold uppercase tracking-[0.12em] text-neutral-500">
+                            Order {fulfillment.orderId}
+                          </p>
+                          <p className="mt-2 text-sm text-neutral-600">
+                            Placed {new Date(fulfillment.createdAt).toLocaleDateString()}
+                          </p>
+                        </div>
+                        <span className="rounded-full bg-emerald-100 px-3 py-1 text-xs font-semibold text-emerald-900">
+                          {fulfillment.status.toLowerCase()}
+                        </span>
+                      </div>
+
+                      <ul className="mt-5 divide-y divide-[#e5e2d9] border-y border-[#e5e2d9]">
+                        {fulfillment.items.map((item) => (
+                          <li key={item.id} className="flex items-start justify-between gap-4 py-3 text-sm">
+                            <span className="text-neutral-800">
+                              {item.product.name}
+                              <span className="ml-2 text-neutral-500">× {item.quantity}</span>
+                            </span>
+                            <span className="shrink-0 font-medium">
+                              {currency.format(item.price * item.quantity)}
+                            </span>
+                          </li>
+                        ))}
+                      </ul>
+
+                      <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
+                        <p className="text-sm font-semibold">
+                          Store items: {currency.format(fulfillmentTotal)}
+                        </p>
+                        {nextStatus && actionLabel && (
+                          <button
+                            type="button"
+                            disabled={updateFulfillment.isPending}
+                            onClick={() => updateFulfillment.mutate({
+                              id: fulfillment.id,
+                              status: nextStatus,
+                            })}
+                            className="rounded-full bg-emerald-700 px-4 py-2 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-60"
+                          >
+                            {updateFulfillment.isPending ? 'Saving…' : actionLabel}
+                          </button>
+                        )}
+                      </div>
+                    </article>
+                  );
+                })}
+              </div>
+            ) : (
+              <div className="rounded-2xl border border-dashed border-[#c9c5bb] bg-[#f8f6f0] px-6 py-14 text-center">
+                <h3 className="font-semibold">No store orders yet</h3>
+                <p className="mt-2 text-sm text-neutral-500">
+                  Orders containing your products will appear here after checkout.
+                </p>
+              </div>
+            )}
+          </section>
+        )}
       </div>
 
       <ProductFormDrawer
