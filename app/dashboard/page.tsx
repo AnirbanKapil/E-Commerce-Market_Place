@@ -673,6 +673,7 @@ export default function SellerWorkspacePage() {
         isOpen={isProductFormOpen}
         onClose={closeProductForm}
         product={editingProduct}
+        imageUploadEnabled
       />
     </main>
   );

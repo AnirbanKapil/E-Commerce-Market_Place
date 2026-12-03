@@ -20,6 +20,20 @@ You can start editing the page by modifying `app/page.tsx`. The page auto-update
 
 This project uses [`next/font`](https://nextjs.org/docs/app/building-your-application/optimizing/fonts) to automatically optimize and load [Geist](https://vercel.com/font), a new font family for Vercel.
 
+## Seller product images
+
+Seller product image uploads use Cloudinary. Copy `.env.example` to `.env` and set
+`CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, and `CLOUDINARY_API_SECRET`.
+Create a **signed** Cloudinary upload preset named by `CLOUDINARY_SIGNED_UPLOAD_PRESET`;
+configure it to allow only `jpg`, `jpeg`, `png`, and `webp` images with a 10 MB maximum
+file size. Keep the API secret server-side and never expose it through a `NEXT_PUBLIC_`
+variable.
+
+The seller form currently supports one image per product. The media data model reserves
+a `MODEL_3D` type for a future 3D model upload, but 3D uploads and viewing are not enabled.
+Apply pending Prisma migrations to the intended database before using the media persistence
+features.
+
 ## Learn More
 
 To learn more about Next.js, take a look at the following resources:
