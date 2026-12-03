@@ -167,6 +167,7 @@ export type Query = {
   mySellerFulfillments: Array<OrderFulfillment>;
   mySellerSalesOverview: SellerSalesOverview;
   myStore?: Maybe<Store>;
+  myStoreProducts: Array<Product>;
   product?: Maybe<Product>;
   products: Array<Product>;
   store?: Maybe<Store>;
@@ -177,6 +178,12 @@ export type Query = {
 
 export type QueryMySellerSalesOverviewArgs = {
   range?: SellerSalesRange;
+};
+
+
+export type QueryMyStoreProductsArgs = {
+  includeInactive?: InputMaybe<Scalars['Boolean']['input']>;
+  search?: InputMaybe<Scalars['String']['input']>;
 };
 
 
@@ -296,6 +303,14 @@ export type GetProductsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type GetProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, stock: number, isActive: boolean, storeId?: string | null }> };
+
+export type GetMyStoreProductsQueryVariables = Exact<{
+  includeInactive: Scalars['Boolean']['input'];
+  search?: InputMaybe<Scalars['String']['input']>;
+}>;
+
+
+export type GetMyStoreProductsQuery = { __typename?: 'Query', myStoreProducts: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, stock: number, isActive: boolean, storeId?: string | null }> };
 
 export type GetMyStoreQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -519,6 +534,38 @@ export const useGetProductsQuery = <
       {
     queryKey: variables === undefined ? ['GetProducts'] : ['GetProducts', variables],
     queryFn: useCustomFetcher<GetProductsQuery, GetProductsQueryVariables>(GetProductsDocument, variables),
+    ...options
+  }
+    )};
+
+export const GetMyStoreProductsDocument = new TypedDocumentString(`
+    query GetMyStoreProducts($includeInactive: Boolean!, $search: String) {
+  myStoreProducts(includeInactive: $includeInactive, search: $search) {
+    id
+    name
+    category
+    price
+    description
+    imageUrl
+    stock
+    isActive
+    storeId
+  }
+}
+    `);
+
+export const useGetMyStoreProductsQuery = <
+      TData = GetMyStoreProductsQuery,
+      TError = unknown
+    >(
+      variables: GetMyStoreProductsQueryVariables,
+      options?: Omit<UseQueryOptions<GetMyStoreProductsQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMyStoreProductsQuery, TError, TData>['queryKey'] }
+    ) => {
+
+    return useQuery<GetMyStoreProductsQuery, TError, TData>(
+      {
+    queryKey: ['GetMyStoreProducts', variables],
+    queryFn: useCustomFetcher<GetMyStoreProductsQuery, GetMyStoreProductsQueryVariables>(GetMyStoreProductsDocument, variables),
     ...options
   }
     )};

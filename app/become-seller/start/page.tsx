@@ -17,13 +17,11 @@ export default function BecomeSellerPage() {
   const handleSubmit = async (event: React.FormEvent<HTMLFormElement>) => {
     event.preventDefault();
     setErrorMessage(null);
-
     const cleanName = storeName.trim();
     if (!cleanName) {
       setErrorMessage('Enter a name for your store.');
       return;
     }
-
     try {
       await becomeSeller.mutateAsync({ storeName: cleanName });
       setIsRefreshingSession(true);

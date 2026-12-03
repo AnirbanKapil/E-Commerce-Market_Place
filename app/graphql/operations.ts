@@ -41,6 +41,22 @@ export const GET_PRODUCTS = gql`
   }
 `
 
+export const GET_MY_STORE_PRODUCTS = gql`
+  query GetMyStoreProducts($includeInactive: Boolean!, $search: String) {
+    myStoreProducts(includeInactive: $includeInactive, search: $search) {
+      id
+      name
+      category
+      price
+      description
+      imageUrl
+      stock
+      isActive
+      storeId
+    }
+  }
+`
+
 export const GET_MY_STORE = gql`
   query GetMyStore {
     myStore {

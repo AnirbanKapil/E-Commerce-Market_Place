@@ -3,34 +3,83 @@
 'use client';
 
 import { useState } from 'react';
-import { useGetStorefrontProductsQuery } from '@/lib/generated';
+import { useSession } from 'next-auth/react';
+import {
+  useGetMyStoreProductsQuery,
+  useGetStorefrontProductsQuery,
+} from '@/lib/generated';
 import ProductCard from './ProductCard';
 
 export default function StorefrontClient() {
+  const { data: session } = useSession();
+  const isSeller = session?.user?.role === 'SELLER';
   const [search, setSearch] = useState('');
+  const [showOwnProducts, setShowOwnProducts] = useState(false);
+  const isOwnStoreView = isSeller && showOwnProducts;
 
-  // Pipe the live text search input straight to your hooks layer
-  const { data, isLoading, error } = useGetStorefrontProductsQuery({
+  const storefrontQuery = useGetStorefrontProductsQuery({
       input: {
-        search:  search || undefined,
+        search: search || undefined,
     },
+  }, {
+    enabled: !isOwnStoreView,
   });
+  const ownStoreQuery = useGetMyStoreProductsQuery({
+    includeInactive: false,
+    search: search || undefined,
+  }, {
+    enabled: isOwnStoreView,
+  });
+
+  const products = isOwnStoreView
+    ? ownStoreQuery.data?.myStoreProducts
+    : storefrontQuery.data?.products;
+  const isLoading = isOwnStoreView ? ownStoreQuery.isLoading : storefrontQuery.isLoading;
+  const error = isOwnStoreView ? ownStoreQuery.error : storefrontQuery.error;
 
   return (
     <div className="mx-auto max-w-7xl px-6 py-10 sm:px-8 lg:px-8 lg:py-12">
       <div className="flex flex-col gap-4 border-b border-[#d8d5cc] pb-6 sm:flex-row sm:items-center sm:justify-between">
-        <div className="w-full max-w-md">
+        <div className="flex w-full flex-col gap-4 sm:flex-row sm:items-center">
           <input
             type="search"
             placeholder="Search items by keyword..."
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            className="w-full rounded-full border border-[#d8d5cc] bg-[#f8f6f0] px-5 py-3 text-sm text-neutral-950 shadow-sm outline-none transition placeholder:text-neutral-400 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100"
+            className="w-full max-w-md rounded-full border border-[#d8d5cc] bg-[#f8f6f0] px-5 py-3 text-sm text-neutral-950 shadow-sm outline-none transition placeholder:text-neutral-400 focus:border-emerald-600 focus:ring-4 focus:ring-emerald-100"
           />
+          {isSeller && (
+            <div className="flex gap-2" aria-label="Product catalog filter">
+              <button
+                type="button"
+                aria-pressed={!showOwnProducts}
+                onClick={() => setShowOwnProducts(false)}
+                className={`rounded-full border px-4 py-2.5 text-sm font-semibold transition ${
+                  !showOwnProducts
+                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                    : 'border-[#d8d5cc] bg-[#f8f6f0] text-neutral-700 hover:bg-white'
+                }`}
+              >
+                All products
+              </button>
+              <button
+                type="button"
+                aria-pressed={showOwnProducts}
+                onClick={() => setShowOwnProducts(true)}
+                className={`rounded-full border px-4 py-2.5 text-sm font-semibold transition ${
+                  showOwnProducts
+                    ? 'border-emerald-700 bg-emerald-700 text-white'
+                    : 'border-[#d8d5cc] bg-[#f8f6f0] text-neutral-700 hover:bg-white'
+                }`}
+              >
+                My store products
+              </button>
+            </div>
+          )}
         </div>
-        {data?.products && (
+        {products && (
           <p className="text-xs font-bold uppercase tracking-[0.14em] text-neutral-400">
-            {data.products.length} {data.products.length === 1 ? 'product' : 'products'}
+            {products.length} {products.length === 1 ? 'product' : 'products'}
           </p>
         )}
       </div>
@@ -57,18 +106,20 @@ export default function StorefrontClient() {
           </div>
         )}
 
-        {!isLoading && !error && (!data?.products || data.products.length === 0) && (
+        {!isLoading && !error && (!products || products.length === 0) && (
           <div className="rounded-2xl border border-dashed border-[#c9c5bb] bg-[#f8f6f0] py-20 text-center">
             <h3 className="text-xl font-semibold text-neutral-950">No products found</h3>
             <p className="mt-2 text-sm text-neutral-500">
-              Try typing a different name or description.
+              {isOwnStoreView
+                ? 'Your store has no active products matching this search.'
+                : 'Try typing a different name or description.'}
             </p>
           </div>
         )}
 
-        {!isLoading && !error && data?.products && (
+        {!isLoading && !error && products && products.length > 0 && (
           <div className="grid grid-cols-1 gap-px overflow-hidden rounded-2xl border border-[#d8d5cc] bg-[#d8d5cc] sm:grid-cols-2 lg:grid-cols-4">
-            {data.products.map((product) => (
+            {products.map((product) => (
               <ProductCard key={product.id} product={product} />
             ))}
           </div>

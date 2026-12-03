@@ -26,6 +26,7 @@ export const productTypeDefs = gql`
 
   extend type Query {
     products(input: ProductsFilterInput): [Product!]!
+    myStoreProducts(includeInactive: Boolean = false, search: String): [Product!]!
     product(id: String!): Product
   }
 
@@ -105,23 +106,45 @@ export const productResolvers = {
     products: async (_parent: unknown, args: ProductsArgs, context: Context) => {
       const input = args.input ?? {}
       const isAdmin = context.user?.role === 'ADMIN'
-      const isSeller = context.user?.role === 'SELLER'
-      if (input.isActive === false && !isAdmin && !isSeller) {
-        throw new Error('Only store owners and administrators can query inactive products')
+      if (input.isActive === false && !isAdmin) {
+        throw new Error('Only administrators can query inactive products')
       }
 
-      const sellerStore = isSeller
-        ? await getSellerStore(context)
-        : null
       const where: Prisma.ProductWhereInput = {}
       const searchKeyword = input.search?.trim()
 
-      if (!isAdmin && !isSeller) where.isActive = true
+      if (!isAdmin) where.isActive = true
       if (input.isActive != null) where.isActive = input.isActive
       if (input.category) where.category = input.category
       if (input.storeId) where.storeId = input.storeId
-      if (sellerStore) where.storeId = sellerStore.id
-      if (context.user?.role === 'SELLER' && !sellerStore) return []
+      if (searchKeyword) {
+        where.OR = [
+          { name: { contains: searchKeyword, mode: 'insensitive' } },
+          { description: { contains: searchKeyword, mode: 'insensitive' } },
+        ]
+      }
+
+      return context.prisma.product.findMany({
+        where,
+        orderBy: { createdAt: 'desc' },
+      })
+    },
+
+    myStoreProducts: async (
+      _parent: unknown,
+      args: { includeInactive?: boolean; search?: string },
+      context: Context,
+    ) => {
+      if (context.user?.role !== 'SELLER') {
+        throw new Error('Only sellers can view their store products')
+      }
+
+      const store = await getSellerStore(context)
+      if (!store) return []
+
+      const where: Prisma.ProductWhereInput = { storeId: store.id }
+      if (!args.includeInactive) where.isActive = true
+      const searchKeyword = args.search?.trim()
       if (searchKeyword) {
         where.OR = [
           { name: { contains: searchKeyword, mode: 'insensitive' } },

@@ -7,14 +7,14 @@ import { useQueryClient } from '@tanstack/react-query';
 import type {
   GetMySellerFulfillmentsQuery,
   GetMySellerSalesOverviewQuery,
-  GetProductsQuery,
+  GetMyStoreProductsQuery,
 } from '@/lib/generated';
 import {
   FulfillmentStatus,
   useGetMySellerFulfillmentsQuery,
   SellerSalesRange,
   useGetMyStoreQuery,
-  useGetProductsQuery,
+  useGetMyStoreProductsQuery,
   useGetMySellerSalesOverviewQuery,
   useUpdateSellerFulfillmentStatusMutation,
   useUpdateProductMutation,
@@ -22,7 +22,7 @@ import {
 } from '@/lib/generated';
 import ProductFormDrawer from '@/app/components/ProductFormDrawer';
 
-type SellerProduct = GetProductsQuery['products'][number];
+type SellerProduct = GetMyStoreProductsQuery['myStoreProducts'][number];
 type SellerFulfillment = GetMySellerFulfillmentsQuery['mySellerFulfillments'][number];
 type SellerSalesOverview = GetMySellerSalesOverviewQuery['mySellerSalesOverview'];
 
@@ -56,7 +56,10 @@ export default function SellerWorkspacePage() {
   const [editingProduct, setEditingProduct] = useState<SellerProduct | null>(null);
 
   const storeQuery = useGetMyStoreQuery(undefined, { enabled: isSeller });
-  const productsQuery = useGetProductsQuery(undefined, { enabled: isSeller });
+  const productsQuery = useGetMyStoreProductsQuery(
+    { includeInactive: true },
+    { enabled: isSeller },
+  );
   const fulfillmentsQuery = useGetMySellerFulfillmentsQuery(undefined, {
     enabled: isSeller && activeSection === 'orders',
   });
@@ -88,7 +91,7 @@ export default function SellerWorkspacePage() {
   const updateProduct = useUpdateProductMutation({
     onSuccess: async () => {
       await Promise.all([
-        queryClient.invalidateQueries({ queryKey: ['GetProducts'] }),
+        queryClient.invalidateQueries({ queryKey: ['GetMyStoreProducts'] }),
         queryClient.invalidateQueries({ queryKey: ['GetMyStore'] }),
         queryClient.invalidateQueries({ queryKey: ['GetStorefrontProducts'] }),
       ]);
@@ -104,7 +107,7 @@ export default function SellerWorkspacePage() {
     },
   });
 
-  const products = productsQuery.data?.products ?? emptyProducts;
+  const products = productsQuery.data?.myStoreProducts ?? emptyProducts;
   const filteredProducts = useMemo(() => {
     const keyword = search.trim().toLocaleLowerCase();
     if (!keyword) return products;
