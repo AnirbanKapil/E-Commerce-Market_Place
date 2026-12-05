@@ -62,6 +62,7 @@ export type MutationCreateProductArgs = {
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
   description: Scalars['String']['input'];
   imageUrl?: InputMaybe<Scalars['String']['input']>;
+  images?: InputMaybe<Array<ProductImageInput>>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
   name: Scalars['String']['input'];
   price: Scalars['Float']['input'];
@@ -86,6 +87,7 @@ export type MutationUpdateProductArgs = {
   description?: InputMaybe<Scalars['String']['input']>;
   id: Scalars['String']['input'];
   imageUrl?: InputMaybe<Scalars['String']['input']>;
+  images?: InputMaybe<Array<ProductImageInput>>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
   price?: InputMaybe<Scalars['Float']['input']>;
@@ -155,8 +157,14 @@ export type Product = {
   storeId?: Maybe<Scalars['String']['output']>;
 };
 
+export type ProductImageInput = {
+  cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
+  url: Scalars['String']['input'];
+};
+
 export type ProductMedia = {
   __typename?: 'ProductMedia';
+  cloudinaryPublicId?: Maybe<Scalars['String']['output']>;
   id: Scalars['String']['output'];
   mediaType: ProductMediaType;
   sortOrder: Scalars['Int']['output'];
@@ -293,6 +301,7 @@ export type CreateProductMutationVariables = Exact<{
   stock: Scalars['Int']['input'];
   imageUrl?: InputMaybe<Scalars['String']['input']>;
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
+  images?: InputMaybe<Array<ProductImageInput> | ProductImageInput>;
   storeId?: InputMaybe<Scalars['String']['input']>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
 }>;
@@ -328,7 +337,7 @@ export type GetMyStoreProductsQueryVariables = Exact<{
 }>;
 
 
-export type GetMyStoreProductsQuery = { __typename?: 'Query', myStoreProducts: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, stock: number, isActive: boolean, storeId?: string | null }> };
+export type GetMyStoreProductsQuery = { __typename?: 'Query', myStoreProducts: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, stock: number, isActive: boolean, storeId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> }> };
 
 export type GetMyStoreQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -348,6 +357,7 @@ export type UpdateProductMutationVariables = Exact<{
   price?: InputMaybe<Scalars['Float']['input']>;
   imageUrl?: InputMaybe<Scalars['String']['input']>;
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
+  images?: InputMaybe<Array<ProductImageInput> | ProductImageInput>;
   stock?: InputMaybe<Scalars['Int']['input']>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
 }>;
@@ -401,7 +411,7 @@ export type GetProductQueryVariables = Exact<{
 }>;
 
 
-export type GetProductQuery = { __typename?: 'Query', product?: { __typename?: 'Product', id: string, name: string, description: string, category: string, price: number, imageUrl?: string | null, stock: number, isActive: boolean, store?: { __typename?: 'Store', id: string, name: string } | null } | null };
+export type GetProductQuery = { __typename?: 'Query', product?: { __typename?: 'Product', id: string, name: string, description: string, category: string, price: number, imageUrl?: string | null, stock: number, isActive: boolean, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number }>, store?: { __typename?: 'Store', id: string, name: string } | null } | null };
 
 
 export class TypedDocumentString<TResult, TVariables>
@@ -424,7 +434,7 @@ export class TypedDocumentString<TResult, TVariables>
 }
 
 export const CreateProductDocument = new TypedDocumentString(`
-    mutation CreateProduct($name: String!, $description: String!, $category: String!, $price: Float!, $stock: Int!, $imageUrl: String, $cloudinaryPublicId: String, $storeId: String, $isActive: Boolean) {
+    mutation CreateProduct($name: String!, $description: String!, $category: String!, $price: Float!, $stock: Int!, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $storeId: String, $isActive: Boolean) {
   createProduct(
     name: $name
     description: $description
@@ -432,6 +442,7 @@ export const CreateProductDocument = new TypedDocumentString(`
     price: $price
     imageUrl: $imageUrl
     cloudinaryPublicId: $cloudinaryPublicId
+    images: $images
     stock: $stock
     storeId: $storeId
     isActive: $isActive
@@ -569,6 +580,13 @@ export const GetMyStoreProductsDocument = new TypedDocumentString(`
     description
     imageUrl
     cloudinaryPublicId
+    media {
+      id
+      mediaType
+      url
+      sortOrder
+      cloudinaryPublicId
+    }
     stock
     isActive
     storeId
@@ -666,7 +684,7 @@ export const useGetStoresQuery = <
     )};
 
 export const UpdateProductDocument = new TypedDocumentString(`
-    mutation UpdateProduct($id: String!, $name: String, $description: String, $category: String, $price: Float, $imageUrl: String, $cloudinaryPublicId: String, $stock: Int, $isActive: Boolean) {
+    mutation UpdateProduct($id: String!, $name: String, $description: String, $category: String, $price: Float, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $stock: Int, $isActive: Boolean) {
   updateProduct(
     id: $id
     name: $name
@@ -675,6 +693,7 @@ export const UpdateProductDocument = new TypedDocumentString(`
     price: $price
     imageUrl: $imageUrl
     cloudinaryPublicId: $cloudinaryPublicId
+    images: $images
     stock: $stock
     isActive: $isActive
   ) {
@@ -901,6 +920,12 @@ export const GetProductDocument = new TypedDocumentString(`
     category
     price
     imageUrl
+    media {
+      id
+      mediaType
+      url
+      sortOrder
+    }
     stock
     isActive
     store {

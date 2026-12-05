@@ -13,6 +13,7 @@ interface ProductDetailClientProps {
 export default function ProductDetailClient({ productId }: ProductDetailClientProps) {
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
+  const [activeImageIndex, setActiveImageIndex] = useState(0);
   const { data, isLoading, error } = useGetProductQuery({ id: productId });
   const addToCart = useAddToCart();
   const product = data?.product;
@@ -61,6 +62,8 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
   }
 
   const isOutOfStock = product.stock <= 0;
+  const productImages = product.media.filter((media) => media.mediaType === 'IMAGE');
+  const activeImageUrl = productImages[activeImageIndex]?.url ?? product.imageUrl;
   const isAtStockLimit = quantity >= product.stock;
   const handleAddToCart = () => {
     setAddedToCart(false);
@@ -80,20 +83,40 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
       </Link>
 
       <div className="mt-7 grid gap-8 md:grid-cols-2 md:gap-12">
-        <div className="relative aspect-square overflow-hidden rounded-3xl border border-[#d8d5cc] bg-[#eeece6]">
-          {product.imageUrl ? (
-            <Image
-              src={product.imageUrl}
-              alt={product.name}
-              fill
-              priority
-              unoptimized
-              sizes="(max-width: 768px) 100vw, 50vw"
-              className="object-cover"
-            />
-          ) : (
-            <div aria-hidden="true" className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#e4e1d8,#f1efe9)] text-8xl font-semibold text-neutral-400">
-              {product.name.charAt(0).toUpperCase()}
+        <div>
+          <div className="relative aspect-square overflow-hidden rounded-3xl border border-[#d8d5cc] bg-[#eeece6]">
+            {activeImageUrl ? (
+              <Image
+                src={activeImageUrl}
+                alt={product.name}
+                fill
+                priority
+                unoptimized
+                sizes="(max-width: 768px) 100vw, 50vw"
+                className="object-cover"
+              />
+            ) : (
+              <div aria-hidden="true" className="flex h-full items-center justify-center bg-[linear-gradient(135deg,#e4e1d8,#f1efe9)] text-8xl font-semibold text-neutral-400">
+                {product.name.charAt(0).toUpperCase()}
+              </div>
+            )}
+          </div>
+          {productImages.length > 1 && (
+            <div className="mt-3 flex gap-2 overflow-x-auto">
+              {productImages.map((image, index) => (
+                <button
+                  key={image.id}
+                  type="button"
+                  aria-label={`View product image ${index + 1}`}
+                  aria-pressed={index === activeImageIndex}
+                  onClick={() => setActiveImageIndex(index)}
+                  className={`relative h-16 w-16 shrink-0 overflow-hidden rounded-lg border ${
+                    index === activeImageIndex ? 'border-emerald-700' : 'border-[#d8d5cc]'
+                  }`}
+                >
+                  <Image src={image.url} alt="" fill unoptimized sizes="64px" className="object-cover" />
+                </button>
+              ))}
             </div>
           )}
         </div>

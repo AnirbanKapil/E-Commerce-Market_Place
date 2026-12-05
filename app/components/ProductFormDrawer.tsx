@@ -1,15 +1,16 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useQueryClient } from '@tanstack/react-query';
-import type { GetProductsQuery } from '@/lib/generated';
+import type { GetMyStoreProductsQuery } from '@/lib/generated';
 import {
   useCreateProductMutation,
   useUpdateProductMutation,
 } from '@/lib/generated';
 
-type EditableProduct = GetProductsQuery['products'][number];
+type EditableProduct = GetMyStoreProductsQuery['myStoreProducts'][number];
+const MAX_PRODUCT_IMAGES = 5;
 
 interface SignedImageUpload {
   cloudName: string;
@@ -25,6 +26,14 @@ interface SignedImageUpload {
 interface UploadedImage {
   secureUrl: string;
   publicId: string;
+}
+
+interface ProductImageSelection {
+  key: string;
+  url: string;
+  cloudinaryPublicId: string | null;
+  file?: File;
+  previewUrl?: string;
 }
 
 async function getResponseError(response: Response, fallback: string): Promise<string> {
@@ -124,6 +133,23 @@ function getInitialForm(product?: EditableProduct | null) {
   };
 }
 
+function getInitialImages(product?: EditableProduct | null): ProductImageSelection[] {
+  if (!product) return [];
+  const images = product.media
+    .filter((media) => media.mediaType === 'IMAGE')
+    .map((media) => ({
+      key: media.id,
+      url: media.url,
+      cloudinaryPublicId: media.cloudinaryPublicId ?? null,
+    }));
+  if (images.length || !product.imageUrl) return images;
+  return [{
+    key: 'legacy-image',
+    url: product.imageUrl,
+    cloudinaryPublicId: product.cloudinaryPublicId ?? null,
+  }];
+}
+
 export default function ProductFormDrawer({
   isOpen,
   onClose,
@@ -133,14 +159,14 @@ export default function ProductFormDrawer({
   const queryClient = useQueryClient();
   const [formData, setFormData] = useState(() => getInitialForm(product));
   const [validationError, setValidationError] = useState<string | null>(null);
-  const [selectedImage, setSelectedImage] = useState<File | null>(null);
-  const [imagePreviewUrl, setImagePreviewUrl] = useState<string | null>(null);
+  const [images, setImages] = useState(() => getInitialImages(product));
   const [isUploadingImage, setIsUploadingImage] = useState(false);
-  const [removeImage, setRemoveImage] = useState(false);
+  const previewUrls = useRef(new Set<string>());
 
   useEffect(() => () => {
-    if (imagePreviewUrl) URL.revokeObjectURL(imagePreviewUrl);
-  }, [imagePreviewUrl]);
+    previewUrls.current.forEach((url) => URL.revokeObjectURL(url));
+    previewUrls.current.clear();
+  }, []);
 
   const onSaved = async () => {
     await Promise.all([
@@ -182,30 +208,43 @@ export default function ProductFormDrawer({
       return;
     }
 
-    if (selectedImage && !imageUploadEnabled) {
+    const hasPendingUploads = images.some((image) => image.file)
+    if (hasPendingUploads && !imageUploadEnabled) {
       setValidationError('Image uploads are only available in the seller workspace.');
       return;
     }
 
-    let uploadedImage: UploadedImage | null = null;
-    setIsUploadingImage(Boolean(selectedImage));
+    const uploadedImages: UploadedImage[] = [];
+    setIsUploadingImage(hasPendingUploads);
     try {
-      if (selectedImage) uploadedImage = await uploadProductImage(selectedImage);
-
-      const imageUrl = removeImage
-        ? null
-        : uploadedImage?.secureUrl ?? (formData.imageUrl.trim() || null);
-      const cloudinaryPublicId = removeImage
-        ? null
-        : uploadedImage?.publicId ?? (formData.cloudinaryPublicId || null);
+      const productImages = [];
+      for (const image of images) {
+        if (image.file) {
+          const uploaded = await uploadProductImage(image.file);
+          uploadedImages.push(uploaded);
+          productImages.push({
+            url: uploaded.secureUrl,
+            cloudinaryPublicId: uploaded.publicId,
+          });
+        } else {
+          productImages.push({
+            url: image.url,
+            cloudinaryPublicId: image.cloudinaryPublicId,
+          });
+        }
+      }
+      const primaryImage = productImages[0];
       const productInput = {
         name,
         description,
         category,
         price,
         stock,
-        imageUrl,
-        cloudinaryPublicId,
+        imageUrl: imageUploadEnabled ? primaryImage?.url ?? null : formData.imageUrl.trim() || null,
+        cloudinaryPublicId: imageUploadEnabled
+          ? primaryImage?.cloudinaryPublicId ?? null
+          : formData.cloudinaryPublicId || null,
+        ...(imageUploadEnabled ? { images: productImages } : {}),
       };
 
       if (product) {
@@ -215,41 +254,64 @@ export default function ProductFormDrawer({
       }
     } catch (error) {
       setValidationError(error instanceof Error ? error.message : 'Unable to save product.');
-      if (uploadedImage) {
+      let cleanupErrorMessage: string | null = null;
+      for (const uploadedImage of uploadedImages) {
         try {
           await deleteUnattachedProductImage(uploadedImage.publicId);
         } catch (cleanupError) {
           console.error('Unable to clean up an unused Cloudinary product image.', cleanupError);
-          setValidationError(
-            `${cleanupError instanceof Error ? cleanupError.message : 'The uploaded image could not be removed.'} Contact support if it remains in Cloudinary.`,
-          );
+          cleanupErrorMessage ??= cleanupError instanceof Error
+            ? cleanupError.message
+            : 'An uploaded image could not be removed.';
         }
+      }
+      if (cleanupErrorMessage) {
+        setValidationError(`${cleanupErrorMessage} Contact support if it remains in Cloudinary.`);
       }
     } finally {
       setIsUploadingImage(false);
     }
   };
 
-  const handleImageSelection = (file: File | undefined) => {
+  const handleImageSelection = (fileList: FileList | null) => {
     setValidationError(null);
-    if (!file) return;
-    if (!['image/jpeg', 'image/png', 'image/webp'].includes(file.type)) {
+    const files = Array.from(fileList ?? []);
+    if (!files.length) return;
+    if (images.length + files.length > MAX_PRODUCT_IMAGES) {
+      const remainingImages = MAX_PRODUCT_IMAGES - images.length;
+      setValidationError(`You can add up to ${remainingImages} more image${remainingImages === 1 ? '' : 's'}.`);
+      return;
+    }
+    if (files.some((file) => !['image/jpeg', 'image/png', 'image/webp'].includes(file.type))) {
       setValidationError('Choose a JPG, PNG, or WebP image.');
       return;
     }
-    if (file.size > 10 * 1024 * 1024) {
+    if (files.some((file) => file.size > 10 * 1024 * 1024)) {
       setValidationError('Images must be 10 MB or smaller.');
       return;
     }
-    setSelectedImage(file);
-    setImagePreviewUrl(URL.createObjectURL(file));
-    setRemoveImage(false);
+
+    const additions = files.map((file) => {
+      const previewUrl = URL.createObjectURL(file);
+      previewUrls.current.add(previewUrl);
+      return {
+        key: previewUrl,
+        url: previewUrl,
+        cloudinaryPublicId: null,
+        file,
+        previewUrl,
+      };
+    });
+    setImages((current) => [...current, ...additions]);
   };
 
-  const handleRemoveImage = () => {
-    setSelectedImage(null);
-    setImagePreviewUrl(null);
-    setRemoveImage(true);
+  const handleRemoveImage = (key: string) => {
+    const image = images.find((item) => item.key === key);
+    if (image?.previewUrl) {
+      URL.revokeObjectURL(image.previewUrl);
+      previewUrls.current.delete(image.previewUrl);
+    }
+    setImages((current) => current.filter((item) => item.key !== key));
     setValidationError(null);
   };
 
@@ -356,39 +418,49 @@ export default function ProductFormDrawer({
             {imageUploadEnabled ? (
               <div>
                 <label htmlFor="product-image-file" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">
-                  Product image (optional)
+                  Product images (optional)
                 </label>
-                {!removeImage && (imagePreviewUrl || formData.imageUrl) && (
-                  <Image
-                    src={imagePreviewUrl ?? formData.imageUrl}
-                    alt="Product image preview"
-                    width={128}
-                    height={128}
-                    unoptimized
-                    className="mt-2 h-32 w-32 rounded-lg border border-neutral-200 object-cover"
-                  />
+                {images.length > 0 && (
+                  <ul className="mt-2 grid grid-cols-3 gap-2">
+                    {images.map((image, index) => (
+                      <li key={image.key} className="relative">
+                        <Image
+                          src={image.url}
+                          alt={`Product image ${index + 1}`}
+                          width={128}
+                          height={128}
+                          unoptimized
+                          className="h-24 w-full rounded-lg border border-neutral-200 object-cover"
+                        />
+                        <button
+                          type="button"
+                          aria-label={`Remove product image ${index + 1}`}
+                          onClick={() => handleRemoveImage(image.key)}
+                          className="absolute right-1 top-1 rounded-full bg-white/90 px-2 py-1 text-xs font-medium text-red-700 shadow hover:bg-white"
+                        >
+                          Remove
+                        </button>
+                      </li>
+                    ))}
+                  </ul>
                 )}
                 <input
                   id="product-image-file"
                   type="file"
                   accept="image/jpeg,image/png,image/webp"
-                  onChange={(event) => handleImageSelection(event.target.files?.[0])}
+                  multiple
+                  disabled={images.length >= MAX_PRODUCT_IMAGES}
+                  onChange={(event) => {
+                    handleImageSelection(event.target.files);
+                    event.target.value = '';
+                  }}
                   className="mt-2 block w-full text-sm text-neutral-700 file:mr-3 file:rounded-full file:border-0 file:bg-emerald-50 file:px-4 file:py-2 file:font-semibold file:text-emerald-800 hover:file:bg-emerald-100"
                 />
                 <p className="mt-1 text-xs text-neutral-500">
-                  One JPG, PNG, or WebP image up to 10 MB.
+                  {images.length} of {MAX_PRODUCT_IMAGES} images. JPG, PNG, or WebP, up to 10 MB each.
                 </p>
-                {!removeImage && (formData.imageUrl || imagePreviewUrl) && (
-                  <button
-                    type="button"
-                    onClick={handleRemoveImage}
-                    className="mt-2 text-sm font-medium text-red-700 hover:text-red-900"
-                  >
-                    Remove image
-                  </button>
-                )}
                 {isUploadingImage && (
-                  <p role="status" className="mt-2 text-sm text-neutral-600">Uploading image…</p>
+                  <p role="status" className="mt-2 text-sm text-neutral-600">Uploading images…</p>
                 )}
               </div>
             ) : (

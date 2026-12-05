@@ -52,6 +52,13 @@ export const GET_MY_STORE_PRODUCTS = gql`
       description
       imageUrl
       cloudinaryPublicId
+      media {
+        id
+        mediaType
+        url
+        sortOrder
+        cloudinaryPublicId
+      }
       stock
       isActive
       storeId
@@ -98,8 +105,8 @@ export const GET_STORES = gql`
 `
 
 export const UPDATE_PRODUCT_MUTATION = gql`
-  mutation UpdateProduct($id: String!, $name: String, $description: String, $category: String, $price: Float, $imageUrl: String, $cloudinaryPublicId: String, $stock: Int, $isActive: Boolean) {
-    updateProduct(id: $id, name: $name, description: $description, category: $category, price: $price, imageUrl: $imageUrl, cloudinaryPublicId: $cloudinaryPublicId, stock: $stock, isActive: $isActive) {
+  mutation UpdateProduct($id: String!, $name: String, $description: String, $category: String, $price: Float, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $stock: Int, $isActive: Boolean) {
+    updateProduct(id: $id, name: $name, description: $description, category: $category, price: $price, imageUrl: $imageUrl, cloudinaryPublicId: $cloudinaryPublicId, images: $images, stock: $stock, isActive: $isActive) {
       id
       name
       category

@@ -21,6 +21,12 @@ export const productTypeDefs = gql`
     mediaType: ProductMediaType!
     url: String!
     sortOrder: Int!
+    cloudinaryPublicId: String
+  }
+
+  input ProductImageInput {
+    url: String!
+    cloudinaryPublicId: String
   }
 
   type Product {
@@ -53,6 +59,7 @@ export const productTypeDefs = gql`
       price: Float!
       imageUrl: String
       cloudinaryPublicId: String
+      images: [ProductImageInput!]
       stock: Int!
       storeId: String
       isActive: Boolean = true
@@ -65,6 +72,7 @@ export const productTypeDefs = gql`
       price: Float
       imageUrl: String
       cloudinaryPublicId: String
+      images: [ProductImageInput!]
       stock: Int
       isActive: Boolean
     ): Product!
@@ -93,6 +101,7 @@ interface CreateProductArgs {
   stock: number
   imageUrl?: string | null
   cloudinaryPublicId?: string | null
+  images?: ProductImageInput[] | null
   storeId?: string | null
   isActive?: boolean | null
 }
@@ -106,8 +115,22 @@ interface UpdateProductArgs {
   stock?: number | null
   imageUrl?: string | null
   cloudinaryPublicId?: string | null
+  images?: ProductImageInput[] | null
   isActive?: boolean | null
 }
+
+interface ProductImageInput {
+  url: string
+  cloudinaryPublicId?: string | null
+}
+
+interface NormalizedProductImage {
+  url: string
+  publicId: string | null
+  provider: 'CLOUDINARY' | 'EXTERNAL'
+}
+
+const MAX_PRODUCT_IMAGES = 5
 
 const requireSellerOrAdmin = (context: Context) => {
   if (!context.user || !['SELLER', 'ADMIN'].includes(context.user.role)) {
@@ -155,6 +178,27 @@ function validateCloudinaryImage(
   }
 
   return true
+}
+
+function normalizeProductImages(
+  images: ProductImageInput[],
+  storeId: string | null,
+): NormalizedProductImage[] {
+  if (images.length > MAX_PRODUCT_IMAGES) {
+    throw new Error(`A product can have at most ${MAX_PRODUCT_IMAGES} images`)
+  }
+
+  return images.map(({ url, cloudinaryPublicId }) => {
+    const normalizedUrl = url.trim()
+    if (!normalizedUrl) throw new Error('Product image URL cannot be empty')
+    const publicId = cloudinaryPublicId?.trim() || null
+    const isCloudinaryImage = validateCloudinaryImage(normalizedUrl, publicId, storeId)
+    return {
+      url: normalizedUrl,
+      publicId: isCloudinaryImage ? publicId : null,
+      provider: isCloudinaryImage ? 'CLOUDINARY' : 'EXTERNAL',
+    }
+  })
 }
 
 export const productResolvers = {
@@ -250,7 +294,12 @@ export const productResolvers = {
 
       const imageUrl = args.imageUrl?.trim() || null
       const publicId = args.cloudinaryPublicId?.trim() || null
-      const isCloudinaryImage = validateCloudinaryImage(imageUrl, publicId, storeId)
+      const images = args.images
+        ? normalizeProductImages(args.images, storeId)
+        : imageUrl
+          ? normalizeProductImages([{ url: imageUrl, cloudinaryPublicId: publicId }], storeId)
+          : (validateCloudinaryImage(imageUrl, publicId, storeId), [])
+      const primaryImageUrl = images[0]?.url ?? null
 
       return context.prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
         const product = await transaction.product.create({
@@ -259,22 +308,23 @@ export const productResolvers = {
             description,
             category,
             price: args.price,
-            imageUrl,
+            imageUrl: primaryImageUrl,
             stock: args.stock,
             isActive: args.isActive ?? true,
             storeId,
           },
         })
 
-        if (imageUrl) {
-          await transaction.productMedia.create({
-            data: {
+        if (images.length) {
+          await transaction.productMedia.createMany({
+            data: images.map((image, sortOrder) => ({
               productId: product.id,
               mediaType: 'IMAGE',
-              provider: isCloudinaryImage ? 'CLOUDINARY' : 'EXTERNAL',
-              url: imageUrl,
-              publicId: isCloudinaryImage ? publicId : null,
-            },
+              provider: image.provider,
+              url: image.url,
+              publicId: image.publicId,
+              sortOrder,
+            })),
           })
         }
 
@@ -286,10 +336,11 @@ export const productResolvers = {
       requireSellerOrAdmin(context)
       const product = await context.prisma.product.findUnique({ where: { id } })
       if (!product) throw new Error('Product not found')
-      const previousImage = await context.prisma.productMedia.findFirst({
+      const previousImages = await context.prisma.productMedia.findMany({
         where: { productId: id, mediaType: 'IMAGE' },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
       })
+      const previousImage = previousImages[0]
 
       if (context.user!.role === 'SELLER') {
         const store = await getSellerStore(context)
@@ -324,6 +375,10 @@ export const productResolvers = {
       const imageUrlProvided = Object.prototype.hasOwnProperty.call(input, 'imageUrl')
       const cloudinaryPublicIdProvided = Object.prototype.hasOwnProperty.call(input, 'cloudinaryPublicId')
       const imageFieldsProvided = imageUrlProvided || cloudinaryPublicIdProvided
+      const imagesProvided = Object.prototype.hasOwnProperty.call(input, 'images')
+      const nextImages = imagesProvided
+        ? normalizeProductImages(input.images ?? [], product.storeId)
+        : null
       const nextImageUrl = imageUrlProvided
         ? input.imageUrl?.trim() || null
         : product.imageUrl
@@ -332,14 +387,16 @@ export const productResolvers = {
         : imageUrlProvided && nextImageUrl !== product.imageUrl
           ? null
           : previousImage?.publicId ?? null
-      const imageChanged = imageFieldsProvided && (
+      const imageChanged = imagesProvided || (imageFieldsProvided && (
         nextImageUrl !== product.imageUrl ||
         nextPublicId !== (previousImage?.publicId ?? null)
-      )
-      const isCloudinaryImage = imageChanged
+      ))
+      const isCloudinaryImage = !imagesProvided && imageChanged
         ? validateCloudinaryImage(nextImageUrl, nextPublicId, product.storeId)
         : false
-      if (imageChanged) data.imageUrl = nextImageUrl
+      if (imageChanged) data.imageUrl = imagesProvided
+        ? nextImages?.[0]?.url ?? null
+        : nextImageUrl
 
       const updatedProduct = await context.prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
         const updated = await transaction.product.update({ where: { id }, data })
@@ -347,7 +404,18 @@ export const productResolvers = {
           await transaction.productMedia.deleteMany({
             where: { productId: id, mediaType: 'IMAGE' },
           })
-          if (nextImageUrl) {
+          if (nextImages?.length) {
+            await transaction.productMedia.createMany({
+              data: nextImages.map((image, sortOrder) => ({
+                productId: id,
+                mediaType: 'IMAGE',
+                provider: image.provider,
+                url: image.url,
+                publicId: image.publicId,
+                sortOrder,
+              })),
+            })
+          } else if (nextImageUrl && !imagesProvided) {
             await transaction.productMedia.create({
               data: {
                 productId: id,
@@ -362,23 +430,31 @@ export const productResolvers = {
         return updated
       })
 
-      if (
-        imageChanged &&
-        previousImage?.provider === 'CLOUDINARY' &&
-        previousImage.publicId &&
-        previousImage.publicId !== nextPublicId
-      ) {
-        try {
-          const result = await getCloudinaryClient().uploader.destroy(previousImage.publicId, {
-            resource_type: 'image',
-            type: 'upload',
-            invalidate: true,
-          })
-          if (result.result !== 'ok' && result.result !== 'not found') {
-            console.error('Cloudinary returned an unsuccessful replaced-image cleanup result.', result)
+      if (imageChanged) {
+        const nextPublicIds = new Set(
+          imagesProvided
+            ? nextImages?.map((image) => image.publicId).filter((value): value is string => Boolean(value))
+            : nextPublicId ? [nextPublicId] : [],
+        )
+        for (const previous of previousImages) {
+          if (
+            previous.provider !== 'CLOUDINARY' ||
+            !previous.publicId ||
+            nextPublicIds.has(previous.publicId)
+          ) continue
+
+          try {
+            const result = await getCloudinaryClient().uploader.destroy(previous.publicId, {
+              resource_type: 'image',
+              type: 'upload',
+              invalidate: true,
+            })
+            if (result.result !== 'ok' && result.result !== 'not found') {
+              console.error('Cloudinary returned an unsuccessful replaced-image cleanup result.', result)
+            }
+          } catch (error) {
+            console.error('Product was updated, but a previous Cloudinary image could not be removed.', error)
           }
-        } catch (error) {
-          console.error('Product was updated, but its previous Cloudinary image could not be removed.', error)
         }
       }
 
@@ -393,7 +469,7 @@ export const productResolvers = {
       context.prisma.productMedia.findMany({
         where: { productId: product.id },
         orderBy: [{ sortOrder: 'asc' }, { createdAt: 'asc' }],
-        select: { id: true, mediaType: true, url: true, sortOrder: true },
+        select: { id: true, mediaType: true, url: true, sortOrder: true, productId: true, publicId: true },
       }),
     cloudinaryPublicId: async (
       product: { id: string; storeId: string | null },
@@ -411,6 +487,26 @@ export const productResolvers = {
         select: { publicId: true },
       })
       return image?.publicId ?? null
+    },
+  },
+
+  ProductMedia: {
+    cloudinaryPublicId: async (
+      media: { productId: string; publicId: string | null },
+      _args: unknown,
+      context: Context,
+    ) => {
+      if (!media.publicId) return null
+      if (context.user?.role === 'ADMIN') return media.publicId
+      if (context.user?.role !== 'SELLER') return null
+
+      const product = await context.prisma.product.findUnique({
+        where: { id: media.productId },
+        select: { storeId: true },
+      })
+      if (!product?.storeId) return null
+      const store = await getSellerStore(context)
+      return store?.id === product.storeId ? media.publicId : null
     },
   },
 }

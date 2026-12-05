@@ -28,6 +28,12 @@ export const GET_PRODUCT = gql`
       category
       price
       imageUrl
+      media {
+        id
+        mediaType
+        url
+        sortOrder
+      }
       stock
       isActive
       store {
