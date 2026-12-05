@@ -1,5 +1,5 @@
 // data/products.ts
-// Fake products for development. All prices are in INR (whole rupees).
+// Fake products for development. Prices are in USD.
 // Brands are fictional. Images come from picsum.photos (random placeholder
 // photos, seeded by slug so each product always gets the same image).
 
@@ -9,8 +9,8 @@ export type Product = {
   description: string;
   category: string;
   brand: string;
-  price: number; // selling price (INR)
-  mrp: number; // original price (INR)
+  price: number; // selling price (USD)
+  mrp: number; // original price (USD)
   stock: number;
   rating: number; // 0-5
   imageUrl: string;
@@ -319,11 +319,11 @@ export async function getCategories(): Promise<string[]> {
   return [...new Set(products.map((p) => p.category))];
 }
 
-export const formatINR = (amount: number) =>
-  new Intl.NumberFormat("en-IN", {
+export const formatUSD = (amount: number) =>
+  new Intl.NumberFormat("en-US", {
     style: "currency",
-    currency: "INR",
-    maximumFractionDigits: 0,
+    currency: "USD",
+    maximumFractionDigits: 2,
   }).format(amount);
 
 export const discountPercent = (p: Pick<Product, "price" | "mrp">) =>

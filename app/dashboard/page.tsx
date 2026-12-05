@@ -26,9 +26,9 @@ type SellerProduct = GetMyStoreProductsQuery['myStoreProducts'][number];
 type SellerFulfillment = GetMySellerFulfillmentsQuery['mySellerFulfillments'][number];
 type SellerSalesOverview = GetMySellerSalesOverviewQuery['mySellerSalesOverview'];
 
-const currency = new Intl.NumberFormat('en-IN', {
+const currency = new Intl.NumberFormat('en-US', {
   style: 'currency',
-  currency: 'INR',
+  currency: 'USD',
   maximumFractionDigits: 2,
 });
 const emptyProducts: SellerProduct[] = [];

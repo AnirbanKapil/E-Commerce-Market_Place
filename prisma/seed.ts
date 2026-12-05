@@ -1,6 +1,6 @@
 // prisma/seed.ts
 // Imports realistic fake products (with real product photos) from DummyJSON
-// into your Product table with INR prices, and attaches them to a "Demo Store".
+// into your Product table with USD prices, and attaches them to a "Demo Store".
 //
 // Run:  npx tsx prisma/seed.ts
 //
@@ -29,7 +29,6 @@ type DummyProduct = {
   thumbnail?: string;
 };
 
-const USD_TO_INR = 88; // approximate rate, change it if you like
 const SKIP_CATEGORIES = new Set(["vehicle", "motorcycle"]);
 
 // "mens-shirts" -> "Men's Shirts", "home-decoration" -> "Home Decoration"
@@ -41,11 +40,8 @@ const prettyCategory = (slug: string) =>
     .replace(/^Mens\b/, "Men's")
     .replace(/^Womens\b/, "Women's");
 
-// USD -> INR on the discounted price, ending in 9 like real store prices.
-const toINR = (usd: number, discountPct: number) => {
-  const inr = usd * USD_TO_INR * (1 - discountPct / 100);
-  return Math.max(Math.round(inr / 10) * 10 - 1, 19);
-};
+const discountedUSD = (usd: number, discountPct: number) =>
+  Math.max(Math.round(usd * (1 - discountPct / 100) * 100) / 100, 0.01);
 
 async function main() {
   // A seller account + store that owns the demo products.
@@ -72,7 +68,7 @@ async function main() {
       name: p.title,
       description: p.description,
       category: prettyCategory(p.category),
-      price: toINR(p.price, p.discountPercentage),
+      price: discountedUSD(p.price, p.discountPercentage),
       imageUrl: p.images?.[0] ?? p.thumbnail ?? null,
       stock: p.stock,
       storeId: demoStore.id,

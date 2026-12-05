@@ -388,7 +388,7 @@ export default function ProductFormDrawer({
 
             <div className="grid grid-cols-2 gap-4">
               <div>
-                <label htmlFor="product-price" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Price (INR)</label>
+                <label htmlFor="product-price" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Price (USD)</label>
                 <input
                   id="product-price"
                   type="number"
