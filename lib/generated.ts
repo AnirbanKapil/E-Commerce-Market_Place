@@ -583,7 +583,7 @@ export const useGetMyStoreProductsQuery = <
       variables: GetMyStoreProductsQueryVariables,
       options?: Omit<UseQueryOptions<GetMyStoreProductsQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMyStoreProductsQuery, TError, TData>['queryKey'] }
     ) => {
-
+    
     return useQuery<GetMyStoreProductsQuery, TError, TData>(
       {
     queryKey: ['GetMyStoreProducts', variables],
@@ -775,7 +775,7 @@ export const useGetMySellerFulfillmentsQuery = <
       variables?: GetMySellerFulfillmentsQueryVariables,
       options?: Omit<UseQueryOptions<GetMySellerFulfillmentsQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMySellerFulfillmentsQuery, TError, TData>['queryKey'] }
     ) => {
-
+    
     return useQuery<GetMySellerFulfillmentsQuery, TError, TData>(
       {
     queryKey: variables === undefined ? ['GetMySellerFulfillments'] : ['GetMySellerFulfillments', variables],
@@ -815,7 +815,7 @@ export const useGetMySellerSalesOverviewQuery = <
       variables: GetMySellerSalesOverviewQueryVariables,
       options?: Omit<UseQueryOptions<GetMySellerSalesOverviewQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMySellerSalesOverviewQuery, TError, TData>['queryKey'] }
     ) => {
-
+    
     return useQuery<GetMySellerSalesOverviewQuery, TError, TData>(
       {
     queryKey: ['GetMySellerSalesOverview', variables],
@@ -847,7 +847,7 @@ export const useUpdateSellerFulfillmentStatusMutation = <
       TError = unknown,
       TContext = unknown
     >(options?: UseMutationOptions<UpdateSellerFulfillmentStatusMutation, TError, UpdateSellerFulfillmentStatusMutationVariables, TContext>) => {
-
+    
     return useMutation<UpdateSellerFulfillmentStatusMutation, TError, UpdateSellerFulfillmentStatusMutationVariables, TContext>(
       {
     mutationKey: ['UpdateSellerFulfillmentStatus'],

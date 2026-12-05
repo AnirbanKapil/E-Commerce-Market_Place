@@ -19,6 +19,7 @@ interface SignedImageUpload {
   timestamp: number;
   overwrite: boolean;
   signature: string;
+  assetFolder: string;
 }
 
 interface UploadedImage {
@@ -53,6 +54,7 @@ async function uploadProductImage(file: File): Promise<UploadedImage> {
   formData.append('public_id', signedUpload.publicId);
   formData.append('upload_preset', signedUpload.uploadPreset);
   formData.append('overwrite', String(signedUpload.overwrite));
+  formData.append('asset_folder', signedUpload.assetFolder);
 
   const uploadResponse = await fetch(
     `https://api.cloudinary.com/v1_1/${signedUpload.cloudName}/image/upload`,

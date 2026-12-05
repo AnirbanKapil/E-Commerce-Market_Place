@@ -36,12 +36,14 @@ export async function POST() {
     }
 
     const timestamp = Math.floor(Date.now() / 1000);
+    const assetFolder = 'cartvantage';
     const publicId = `cartvantage/stores/${store.id}/products/${randomUUID()}`;
     const signedParams = {
       timestamp,
       public_id: publicId,
       upload_preset: config.uploadPreset,
       overwrite: false,
+      asset_folder: assetFolder,
     };
     return NextResponse.json({
       cloudName: config.cloudName,
@@ -49,6 +51,7 @@ export async function POST() {
       uploadPreset: config.uploadPreset,
       publicId,
       timestamp,
+      assetFolder,
       overwrite: false,
       signature: config.client.utils.api_sign_request(signedParams, config.apiSecret),
     }, {
