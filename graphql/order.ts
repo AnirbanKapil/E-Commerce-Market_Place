@@ -92,6 +92,8 @@ export const orderTypeDefs = gql`
 
   extend type Mutation {
     addToCart(productId: String!, quantity: Int!): CartItem!
+    updateCartItem(cartItemId: String!, quantity: Int!): CartItem!
+    removeCartItem(cartItemId: String!): Boolean!
     checkout: Order!
     updateSellerFulfillmentStatus(id: String!, status: FulfillmentStatus!): OrderFulfillment!
   }
@@ -323,6 +325,47 @@ export const orderResolvers = {
         create: { userId: user.id, productId, quantity },
         include: { product: true }
       })
+    },
+    updateCartItem: async (
+      _parent: unknown,
+      { cartItemId, quantity }: { cartItemId: string; quantity: number },
+      context: OrderContext,
+    ) => {
+      const email = context.session?.user?.email
+      if (!email) throw new Error("Not authenticated")
+      if (!Number.isInteger(quantity) || quantity < 1) {
+        throw new Error('Quantity must be a positive integer')
+      }
+
+      const cartItem = await prisma.cartItem.findFirst({
+        where: { id: cartItemId, user: { email } },
+        include: { product: true },
+      })
+      if (!cartItem) throw new Error('Cart item not found')
+      if (!cartItem.product.isActive) throw new Error('This product is no longer available')
+      if (quantity > cartItem.product.stock) {
+        throw new Error(`Only ${cartItem.product.stock} units are currently available`)
+      }
+
+      return prisma.cartItem.update({
+        where: { id: cartItem.id },
+        data: { quantity },
+        include: { product: true },
+      })
+    },
+    removeCartItem: async (
+      _parent: unknown,
+      { cartItemId }: { cartItemId: string },
+      context: OrderContext,
+    ) => {
+      const email = context.session?.user?.email
+      if (!email) throw new Error("Not authenticated")
+
+      const result = await prisma.cartItem.deleteMany({
+        where: { id: cartItemId, user: { email } },
+      })
+      if (result.count === 0) throw new Error('Cart item not found')
+      return true
     },
     checkout: async (
       _parent: unknown,

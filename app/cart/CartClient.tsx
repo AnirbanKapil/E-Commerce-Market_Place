@@ -2,14 +2,22 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { getErrorMessage, useStoreCart } from '@/app/storefront/cartApi';
+import {
+  getErrorMessage,
+  useRemoveCartItem,
+  useStoreCart,
+  useUpdateCartItem,
+} from '@/app/storefront/cartApi';
 
 const money = (amount: number) => `$${amount.toFixed(2)}`;
 
 export default function CartClient() {
   const { data, isLoading, isError, error, refetch } = useStoreCart();
+  const updateCartItem = useUpdateCartItem();
+  const removeCartItem = useRemoveCartItem();
   const items = data?.cart ?? [];
   const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const cartActionError = updateCartItem.error ?? removeCartItem.error;
 
   if (isLoading) return <p className="mt-10 text-sm text-neutral-500">Loading your cart…</p>;
 
@@ -44,6 +52,11 @@ export default function CartClient() {
   return (
     <div className="mt-10 grid gap-10 lg:grid-cols-[1fr_320px]">
       <section aria-label="Cart items" className="divide-y divide-neutral-200 dark:divide-neutral-800">
+        {cartActionError && (
+          <p role="alert" className="mb-4 rounded-lg border border-red-200 bg-red-50 p-3 text-sm text-red-700 dark:border-red-900 dark:bg-red-950/30 dark:text-red-300">
+            {getErrorMessage(cartActionError)}
+          </p>
+        )}
         {items.map(({ id, quantity, product }) => (
           <article key={id} className="flex gap-5 py-6 first:pt-0">
             <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-neutral-100 text-2xl font-bold text-neutral-400 dark:bg-neutral-900 dark:text-neutral-600">
@@ -53,7 +66,37 @@ export default function CartClient() {
               <div>
                 <h2 className="font-semibold">{product.name}</h2>
                 <p className="mt-1 line-clamp-2 text-sm text-neutral-500">{product.description}</p>
-                <p className="mt-3 text-sm text-neutral-500">Quantity: {quantity}</p>
+                <div className="mt-3 flex flex-wrap items-center gap-3">
+                  <div className="inline-flex items-center rounded-md border border-neutral-300 dark:border-neutral-700">
+                    <button
+                      type="button"
+                      aria-label={`Decrease ${product.name} quantity`}
+                      disabled={quantity <= 1 || updateCartItem.isPending || removeCartItem.isPending}
+                      onClick={() => updateCartItem.mutate({ cartItemId: id, quantity: quantity - 1 })}
+                      className="h-9 w-9 rounded-l-md text-lg hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-neutral-800"
+                    >
+                      −
+                    </button>
+                    <span aria-live="polite" className="min-w-9 text-center text-sm">{quantity}</span>
+                    <button
+                      type="button"
+                      aria-label={`Increase ${product.name} quantity`}
+                      disabled={quantity >= product.stock || updateCartItem.isPending || removeCartItem.isPending}
+                      onClick={() => updateCartItem.mutate({ cartItemId: id, quantity: quantity + 1 })}
+                      className="h-9 w-9 rounded-r-md text-lg hover:bg-neutral-100 disabled:cursor-not-allowed disabled:opacity-40 dark:hover:bg-neutral-800"
+                    >
+                      +
+                    </button>
+                  </div>
+                  <button
+                    type="button"
+                    disabled={updateCartItem.isPending || removeCartItem.isPending}
+                    onClick={() => removeCartItem.mutate({ cartItemId: id })}
+                    className="text-sm font-medium text-red-700 underline underline-offset-2 hover:text-red-900 disabled:cursor-not-allowed disabled:opacity-50 dark:text-red-400"
+                  >
+                    Remove
+                  </button>
+                </div>
               </div>
               <p className="shrink-0 font-semibold">{money(product.price * quantity)}</p>
             </div>

@@ -1,7 +1,7 @@
 'use client';
 
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
-import { useCustomFetcher } from '@/lib/fetcher';
+import { createCustomFetcher, useCustomFetcher } from '@/lib/fetcher';
 
 export type StoreCartItem = {
   id: string;
@@ -51,6 +51,22 @@ const ADD_TO_CART_MUTATION = `
   }
 `;
 
+const UPDATE_CART_ITEM_MUTATION = `
+  mutation UpdateCartItem($cartItemId: String!, $quantity: Int!) {
+    updateCartItem(cartItemId: $cartItemId, quantity: $quantity) {
+      id
+      quantity
+      product { id name description price imageUrl stock }
+    }
+  }
+`;
+
+const REMOVE_CART_ITEM_MUTATION = `
+  mutation RemoveCartItem($cartItemId: String!) {
+    removeCartItem(cartItemId: $cartItemId)
+  }
+`;
+
 const CHECKOUT_MUTATION = `
   mutation Checkout {
     checkout {
@@ -77,12 +93,36 @@ export function useStoreCart() {
 
 export function useAddToCart() {
   const queryClient = useQueryClient();
+  const addToCart = createCustomFetcher<
+    { addToCart: StoreCartItem },
+    { productId: string; quantity: number }
+  >(ADD_TO_CART_MUTATION);
   return useMutation({
-    mutationFn: (variables: { productId: string; quantity: number }) =>
-      useCustomFetcher<
-        { addToCart: StoreCartItem },
-        { productId: string; quantity: number }
-      >(ADD_TO_CART_MUTATION, variables)(),
+    mutationFn: (variables: { productId: string; quantity: number }) => addToCart(variables),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: cartQueryKey }),
+  });
+}
+
+export function useUpdateCartItem() {
+  const queryClient = useQueryClient();
+  const updateCartItem = createCustomFetcher<
+    { updateCartItem: StoreCartItem },
+    { cartItemId: string; quantity: number }
+  >(UPDATE_CART_ITEM_MUTATION);
+  return useMutation({
+    mutationFn: (variables: { cartItemId: string; quantity: number }) => updateCartItem(variables),
+    onSuccess: () => queryClient.invalidateQueries({ queryKey: cartQueryKey }),
+  });
+}
+
+export function useRemoveCartItem() {
+  const queryClient = useQueryClient();
+  const removeCartItem = createCustomFetcher<
+    { removeCartItem: boolean },
+    { cartItemId: string }
+  >(REMOVE_CART_ITEM_MUTATION);
+  return useMutation({
+    mutationFn: (variables: { cartItemId: string }) => removeCartItem(variables),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: cartQueryKey }),
   });
 }
