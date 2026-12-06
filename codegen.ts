@@ -19,6 +19,9 @@ const config: CodegenConfig = {
       ],
       config: {
         fetcher: './fetcher#useCustomFetcher',
+        scalars: {
+          Decimal: 'string',
+        },
         reactQueryVersion: 5, 
         exposeQueryKeys: false,
         legacyMode: false,

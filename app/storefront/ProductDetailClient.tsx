@@ -2,9 +2,10 @@
 
 import Image from 'next/image';
 import Link from 'next/link';
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { useGetProductQuery } from '@/lib/generated';
 import { getErrorMessage, useAddToCart } from './cartApi';
+import { formatMoney, parseMoneyToMinorUnits } from '@/lib/money';
 
 interface ProductDetailClientProps {
   productId: string;
@@ -14,6 +15,10 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
   const [quantity, setQuantity] = useState(1);
   const [addedToCart, setAddedToCart] = useState(false);
   const [activeImageIndex, setActiveImageIndex] = useState(0);
+  const [activeModelIndex, setActiveModelIndex] = useState(0);
+  useEffect(() => {
+    void import('@google/model-viewer');
+  }, []);
   const { data, isLoading, error } = useGetProductQuery({ id: productId });
   const addToCart = useAddToCart();
   const product = data?.product;
@@ -63,7 +68,11 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
 
   const isOutOfStock = product.stock <= 0;
   const productImages = product.media.filter((media) => media.mediaType === 'IMAGE');
+  const productModels = product.media.filter((media) => media.mediaType === 'MODEL_3D');
+  const activeModel = productModels[activeModelIndex];
   const activeImageUrl = productImages[activeImageIndex]?.url ?? product.imageUrl;
+  const hasDiscount = product.originalPrice != null &&
+    parseMoneyToMinorUnits(product.originalPrice) > parseMoneyToMinorUnits(product.price);
   const isAtStockLimit = quantity >= product.stock;
   const handleAddToCart = () => {
     setAddedToCart(false);
@@ -85,7 +94,16 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
       <div className="mt-7 grid gap-8 md:grid-cols-2 md:gap-12">
         <div>
           <div className="relative aspect-square overflow-hidden rounded-3xl border border-[#d8d5cc] bg-[#eeece6]">
-            {activeImageUrl ? (
+            {activeModel ? (
+              <model-viewer
+                src={activeModel.url}
+                alt={`${product.name} 3D model`}
+                camera-controls
+                auto-rotate
+                ar
+                className="h-full w-full"
+              />
+            ) : activeImageUrl ? (
               <Image
                 src={activeImageUrl}
                 alt={product.name}
@@ -101,7 +119,23 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
               </div>
             )}
           </div>
-          {productImages.length > 1 && (
+          {productModels.length > 1 ? (
+            <div className="mt-3 flex gap-2 overflow-x-auto">
+              {productModels.map((model, index) => (
+                <button
+                  key={model.id}
+                  type="button"
+                  aria-pressed={index === activeModelIndex}
+                  onClick={() => setActiveModelIndex(index)}
+                  className={`rounded-lg border px-3 py-2 text-xs ${
+                    index === activeModelIndex ? 'border-emerald-700' : 'border-[#d8d5cc]'
+                  }`}
+                >
+                  Model {index + 1}
+                </button>
+              ))}
+            </div>
+          ) : !activeModel && productImages.length > 1 && (
             <div className="mt-3 flex gap-2 overflow-x-auto">
               {productImages.map((image, index) => (
                 <button
@@ -124,6 +158,7 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
         <section className="flex flex-col justify-center py-2">
           <div className="flex flex-wrap items-center gap-3">
             <span className="text-xs font-bold uppercase tracking-[0.18em] text-emerald-700">{product.category}</span>
+            {product.brand && <span className="text-xs text-neutral-500">{product.brand}</span>}
             {product.store && (
               <span className="text-xs text-neutral-400">Sold by {product.store.name}</span>
             )}
@@ -132,8 +167,16 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
             {product.name}
           </h1>
           <p className="mt-5 text-3xl font-semibold tracking-tight text-neutral-950">
-            ${product.price.toFixed(2)}
+            {formatMoney(product.price)}
           </p>
+          {hasDiscount && (
+            <p className="mt-1 text-lg text-neutral-500 line-through">{formatMoney(product.originalPrice!)}</p>
+          )}
+          {product.rating != null && (
+            <p className="mt-2 text-sm text-neutral-600">
+              {product.rating.toFixed(1)} / 5 ({product.reviewCount} reviews)
+            </p>
+          )}
           <div className="mt-6 border-t border-[#d8d5cc] pt-6">
             <h2 className="text-xs font-bold uppercase tracking-[0.16em] text-neutral-400">Product details</h2>
             <p className="mt-3 whitespace-pre-line text-sm leading-7 text-neutral-600">{product.description}</p>
@@ -198,7 +241,7 @@ export default function ProductDetailClient({ productId }: ProductDetailClientPr
             <p role="alert" className="mt-4 text-sm text-red-700">
               {addToCartError}{' '}
               {needsSignIn && (
-                <Link className="font-semibold underline underline-offset-2" href={`/login?callbackUrl=${encodeURIComponent(`/products/${product.id}`)}`}>
+                <Link className="font-semibold underline underline-offset-2" href={`/login?callbackUrl=${encodeURIComponent(`/products/${product.slug}`)}`}>
                   Sign in
                 </Link>
               )}

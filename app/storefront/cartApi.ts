@@ -10,7 +10,7 @@ export type StoreCartItem = {
     id: string;
     name: string;
     description: string;
-    price: number;
+    price: string;
     imageUrl?: string | null;
     stock: number;
   };
@@ -18,13 +18,13 @@ export type StoreCartItem = {
 
 export type PlacedOrder = {
   id: string;
-  totalAmount: number;
+  totalAmount: string;
   status: string;
   createdAt: string;
   items: Array<{
     id: string;
     quantity: number;
-    price: number;
+    price: string;
     product: StoreCartItem['product'];
   }>;
 };

@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import { useQueryClient } from '@tanstack/react-query';
 import type { GetMyStoreProductsQuery } from '@/lib/generated';
+import { isValidMoneyInput } from '@/lib/money';
 import {
   useCreateProductMutation,
   useUpdateProductMutation,
@@ -112,9 +113,14 @@ interface ProductFormDrawerProps {
 
 const emptyForm = {
   name: '',
+  slug: '',
+  brand: '',
   description: '',
   category: '',
   price: '',
+  originalPrice: '',
+  rating: '',
+  reviewCount: '0',
   imageUrl: '',
   cloudinaryPublicId: '',
   stock: '',
@@ -124,9 +130,14 @@ function getInitialForm(product?: EditableProduct | null) {
   if (!product) return emptyForm;
   return {
     name: product.name,
+    slug: product.slug,
+    brand: product.brand ?? '',
     description: product.description,
     category: product.category,
-    price: String(product.price),
+    price: product.price,
+    originalPrice: product.originalPrice ?? '',
+    rating: product.rating == null ? '' : String(product.rating),
+    reviewCount: String(product.reviewCount),
     imageUrl: product.imageUrl ?? '',
     cloudinaryPublicId: product.cloudinaryPublicId ?? '',
     stock: String(product.stock),
@@ -192,15 +203,30 @@ export default function ProductFormDrawer({
     const name = formData.name.trim();
     const description = formData.description.trim();
     const category = formData.category.trim();
-    const price = Number(formData.price);
+    const price = formData.price.trim();
+    const originalPrice = formData.originalPrice.trim();
+    const rating = formData.rating.trim() ? Number(formData.rating) : null;
+    const reviewCount = Number(formData.reviewCount);
     const stock = Number(formData.stock);
 
     if (!name || !description || !category) {
       setValidationError('Name, description, and category are required.');
       return;
     }
-    if (!formData.price.trim() || !Number.isFinite(price) || price < 0) {
+    if (!isValidMoneyInput(price)) {
       setValidationError('Enter a valid non-negative price.');
+      return;
+    }
+    if (originalPrice && !isValidMoneyInput(originalPrice)) {
+      setValidationError('Enter a valid original price with at most two decimal places.');
+      return;
+    }
+    if (rating != null && (!Number.isFinite(rating) || rating < 0 || rating > 5)) {
+      setValidationError('Rating must be between 0 and 5.');
+      return;
+    }
+    if (!Number.isInteger(reviewCount) || reviewCount < 0) {
+      setValidationError('Review count must be a non-negative whole number.');
       return;
     }
     if (!formData.stock.trim() || !Number.isInteger(stock) || stock < 0) {
@@ -236,9 +262,14 @@ export default function ProductFormDrawer({
       const primaryImage = productImages[0];
       const productInput = {
         name,
+        slug: formData.slug.trim() || undefined,
+        brand: formData.brand.trim() || null,
         description,
         category,
         price,
+        originalPrice: originalPrice || null,
+        rating,
+        reviewCount,
         stock,
         imageUrl: imageUploadEnabled ? primaryImage?.url ?? null : formData.imageUrl.trim() || null,
         cloudinaryPublicId: imageUploadEnabled
@@ -363,6 +394,18 @@ export default function ProductFormDrawer({
             </div>
 
             <div>
+              <label htmlFor="product-slug" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">URL slug (optional)</label>
+              <input
+                id="product-slug"
+                type="text"
+                value={formData.slug}
+                onChange={(event) => setFormData({ ...formData, slug: event.target.value })}
+                placeholder="Generated from the product name"
+                className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+
+            <div>
               <label htmlFor="product-description" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Description</label>
               <textarea
                 id="product-description"
@@ -386,6 +429,17 @@ export default function ProductFormDrawer({
               />
             </div>
 
+            <div>
+              <label htmlFor="product-brand" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Brand (optional)</label>
+              <input
+                id="product-brand"
+                type="text"
+                value={formData.brand}
+                onChange={(event) => setFormData({ ...formData, brand: event.target.value })}
+                className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+              />
+            </div>
+
             <div className="grid grid-cols-2 gap-4">
               <div>
                 <label htmlFor="product-price" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Price (USD)</label>
@@ -400,6 +454,49 @@ export default function ProductFormDrawer({
                   className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
                 />
               </div>
+              <div>
+                <label htmlFor="product-original-price" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Original price (optional)</label>
+                <input
+                  id="product-original-price"
+                  type="number"
+                  min="0"
+                  step="0.01"
+                  value={formData.originalPrice}
+                  onChange={(event) => setFormData({ ...formData, originalPrice: event.target.value })}
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
+              <div>
+                <label htmlFor="product-rating" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Rating (optional, 0-5)</label>
+                <input
+                  id="product-rating"
+                  type="number"
+                  min="0"
+                  max="5"
+                  step="0.1"
+                  value={formData.rating}
+                  onChange={(event) => setFormData({ ...formData, rating: event.target.value })}
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+              <div>
+                <label htmlFor="product-review-count" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Review count</label>
+                <input
+                  id="product-review-count"
+                  type="number"
+                  min="0"
+                  step="1"
+                  value={formData.reviewCount}
+                  onChange={(event) => setFormData({ ...formData, reviewCount: event.target.value })}
+                  className="mt-1 w-full rounded-md border border-neutral-300 px-3 py-2 text-sm focus:border-emerald-600 focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="grid grid-cols-2 gap-4">
               <div>
                 <label htmlFor="product-stock" className="block text-xs font-semibold uppercase tracking-wider text-neutral-600">Stock</label>
                 <input

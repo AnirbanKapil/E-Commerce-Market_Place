@@ -10,7 +10,8 @@
 
 import "dotenv/config";
 import { PrismaPg } from "@prisma/adapter-pg";
-import { PrismaClient } from "../app/generated/prisma/client";
+import { Prisma, PrismaClient } from "../app/generated/prisma/client";
+import { slugifyProductName } from "../lib/productSlug";
 
 // Prisma 7 needs a driver adapter. If you are on Prisma 6, delete the adapter
 // lines and use:  const prisma = new PrismaClient();
@@ -40,8 +41,14 @@ const prettyCategory = (slug: string) =>
     .replace(/^Mens\b/, "Men's")
     .replace(/^Womens\b/, "Women's");
 
-const discountedUSD = (usd: number, discountPct: number) =>
-  Math.max(Math.round(usd * (1 - discountPct / 100) * 100) / 100, 0.01);
+const discountedUSD = (usd: number, discountPct: number) => {
+  const discountFactor = new Prisma.Decimal(100).minus(String(discountPct));
+  const discounted = new Prisma.Decimal(String(usd))
+    .mul(discountFactor)
+    .div(100)
+    .toDecimalPlaces(2, Prisma.Decimal.ROUND_HALF_UP);
+  return discounted.lessThan('0.01') ? '0.01' : discounted.toFixed(2);
+};
 
 async function main() {
   // A seller account + store that owns the demo products.
@@ -66,6 +73,7 @@ async function main() {
     .map((p) => ({
       id: `dummy-${p.id}`,
       name: p.title,
+      slug: `${slugifyProductName(p.title)}-${p.id}`,
       description: p.description,
       category: prettyCategory(p.category),
       price: discountedUSD(p.price, p.discountPercentage),

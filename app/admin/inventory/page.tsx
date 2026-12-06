@@ -5,6 +5,7 @@ import { useState } from 'react'
 import { useSession } from 'next-auth/react'
 import { useGetProductsQuery } from '@/lib/generated'
 import ProductFormDrawer from '@/app/components/ProductFormDrawer'
+import { formatMoney } from '@/lib/money'
 
 export default function AdminInventoryPage() {
   const { data: session, status } = useSession()
@@ -66,7 +67,7 @@ export default function AdminInventoryPage() {
                       <div className="font-semibold text-gray-900">{product.name}</div>
                       <div className="text-gray-400 text-xs mt-0.5 line-clamp-1 max-w-sm">{product.description}</div>
                     </td>
-                    <td className="p-4 font-mono font-medium text-gray-900">${product.price.toFixed(2)}</td>
+                    <td className="p-4 font-mono font-medium text-gray-900">{formatMoney(product.price)}</td>
                     <td className="p-4 font-mono">{product.stock} units</td>
                     <td className="p-4">
                       {product.stock === 0 ? (

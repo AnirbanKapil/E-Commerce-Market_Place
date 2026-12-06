@@ -15,6 +15,7 @@ export type Scalars = {
   Boolean: { input: boolean; output: boolean; }
   Int: { input: number; output: number; }
   Float: { input: number; output: number; }
+  Decimal: { input: string; output: string; }
 };
 
 export type CartItem = {
@@ -40,6 +41,8 @@ export type Mutation = {
   checkout: Order;
   createProduct: Product;
   register: User;
+  removeCartItem: Scalars['Boolean']['output'];
+  updateCartItem: CartItem;
   updateProduct: Product;
   updateSellerFulfillmentStatus: OrderFulfillment;
   updateStore: Store;
@@ -58,6 +61,7 @@ export type MutationBecomeSellerArgs = {
 
 
 export type MutationCreateProductArgs = {
+  brand?: InputMaybe<Scalars['String']['input']>;
   category: Scalars['String']['input'];
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
   description: Scalars['String']['input'];
@@ -65,7 +69,11 @@ export type MutationCreateProductArgs = {
   images?: InputMaybe<Array<ProductImageInput>>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
   name: Scalars['String']['input'];
-  price: Scalars['Float']['input'];
+  originalPrice?: InputMaybe<Scalars['Decimal']['input']>;
+  price: Scalars['Decimal']['input'];
+  rating?: InputMaybe<Scalars['Float']['input']>;
+  reviewCount?: InputMaybe<Scalars['Int']['input']>;
+  slug?: InputMaybe<Scalars['String']['input']>;
   stock: Scalars['Int']['input'];
   storeId?: InputMaybe<Scalars['String']['input']>;
 };
@@ -81,7 +89,19 @@ export type MutationRegisterArgs = {
 };
 
 
+export type MutationRemoveCartItemArgs = {
+  cartItemId: Scalars['String']['input'];
+};
+
+
+export type MutationUpdateCartItemArgs = {
+  cartItemId: Scalars['String']['input'];
+  quantity: Scalars['Int']['input'];
+};
+
+
 export type MutationUpdateProductArgs = {
+  brand?: InputMaybe<Scalars['String']['input']>;
   category?: InputMaybe<Scalars['String']['input']>;
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
   description?: InputMaybe<Scalars['String']['input']>;
@@ -90,7 +110,11 @@ export type MutationUpdateProductArgs = {
   images?: InputMaybe<Array<ProductImageInput>>;
   isActive?: InputMaybe<Scalars['Boolean']['input']>;
   name?: InputMaybe<Scalars['String']['input']>;
-  price?: InputMaybe<Scalars['Float']['input']>;
+  originalPrice?: InputMaybe<Scalars['Decimal']['input']>;
+  price?: InputMaybe<Scalars['Decimal']['input']>;
+  rating?: InputMaybe<Scalars['Float']['input']>;
+  reviewCount?: InputMaybe<Scalars['Int']['input']>;
+  slug?: InputMaybe<Scalars['String']['input']>;
   stock?: InputMaybe<Scalars['Int']['input']>;
 };
 
@@ -111,7 +135,7 @@ export type Order = {
   id: Scalars['String']['output'];
   items: Array<OrderItem>;
   status: OrderStatus;
-  totalAmount: Scalars['Float']['output'];
+  totalAmount: Scalars['Decimal']['output'];
 };
 
 export type OrderFulfillment = {
@@ -127,7 +151,7 @@ export type OrderFulfillment = {
 export type OrderItem = {
   __typename?: 'OrderItem';
   id: Scalars['String']['output'];
-  price: Scalars['Float']['output'];
+  price: Scalars['Decimal']['output'];
   product: Product;
   quantity: Scalars['Int']['output'];
 };
@@ -142,6 +166,7 @@ export enum OrderStatus {
 
 export type Product = {
   __typename?: 'Product';
+  brand?: Maybe<Scalars['String']['output']>;
   category: Scalars['String']['output'];
   cloudinaryPublicId?: Maybe<Scalars['String']['output']>;
   createdAt: Scalars['String']['output'];
@@ -151,10 +176,15 @@ export type Product = {
   isActive: Scalars['Boolean']['output'];
   media: Array<ProductMedia>;
   name: Scalars['String']['output'];
-  price: Scalars['Float']['output'];
+  originalPrice?: Maybe<Scalars['Decimal']['output']>;
+  price: Scalars['Decimal']['output'];
+  rating?: Maybe<Scalars['Float']['output']>;
+  reviewCount: Scalars['Int']['output'];
+  slug: Scalars['String']['output'];
   stock: Scalars['Int']['output'];
   store?: Maybe<Store>;
   storeId?: Maybe<Scalars['String']['output']>;
+  updatedAt: Scalars['String']['output'];
 };
 
 export type ProductImageInput = {
@@ -235,7 +265,7 @@ export enum Role {
 export type SellerSalesDay = {
   __typename?: 'SellerSalesDay';
   date: Scalars['String']['output'];
-  grossSales: Scalars['Float']['output'];
+  grossSales: Scalars['Decimal']['output'];
   orderCount: Scalars['Int']['output'];
 };
 
@@ -254,15 +284,15 @@ export enum SellerSalesRange {
 
 export type SellerSalesSummary = {
   __typename?: 'SellerSalesSummary';
-  averageOrderValue: Scalars['Float']['output'];
-  grossSales: Scalars['Float']['output'];
+  averageOrderValue: Scalars['Decimal']['output'];
+  grossSales: Scalars['Decimal']['output'];
   orderCount: Scalars['Int']['output'];
   unitsSold: Scalars['Int']['output'];
 };
 
 export type SellerTopProduct = {
   __typename?: 'SellerTopProduct';
-  grossSales: Scalars['Float']['output'];
+  grossSales: Scalars['Decimal']['output'];
   productId: Scalars['String']['output'];
   productName: Scalars['String']['output'];
   unitsSold: Scalars['Int']['output'];
@@ -295,9 +325,14 @@ export type User = {
 
 export type CreateProductMutationVariables = Exact<{
   name: Scalars['String']['input'];
+  slug?: InputMaybe<Scalars['String']['input']>;
+  brand?: InputMaybe<Scalars['String']['input']>;
   description: Scalars['String']['input'];
   category: Scalars['String']['input'];
-  price: Scalars['Float']['input'];
+  price: Scalars['Decimal']['input'];
+  originalPrice?: InputMaybe<Scalars['Decimal']['input']>;
+  rating?: InputMaybe<Scalars['Float']['input']>;
+  reviewCount?: InputMaybe<Scalars['Int']['input']>;
   stock: Scalars['Int']['input'];
   imageUrl?: InputMaybe<Scalars['String']['input']>;
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
@@ -307,7 +342,7 @@ export type CreateProductMutationVariables = Exact<{
 }>;
 
 
-export type CreateProductMutation = { __typename?: 'Mutation', createProduct: { __typename?: 'Product', id: string, name: string, category: string, price: number, stock: number, isActive: boolean, storeId?: string | null } };
+export type CreateProductMutation = { __typename?: 'Mutation', createProduct: { __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, stock: number, isActive: boolean, storeId?: string | null } };
 
 export type GetMeQueryVariables = Exact<{ [key: string]: never; }>;
 
@@ -329,7 +364,7 @@ export type RegisterUserMutation = { __typename?: 'Mutation', register: { __type
 export type GetProductsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, stock: number, isActive: boolean, storeId?: string | null }> };
+export type GetProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, description: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, stock: number, isActive: boolean, storeId?: string | null }> };
 
 export type GetMyStoreProductsQueryVariables = Exact<{
   includeInactive: Scalars['Boolean']['input'];
@@ -337,24 +372,29 @@ export type GetMyStoreProductsQueryVariables = Exact<{
 }>;
 
 
-export type GetMyStoreProductsQuery = { __typename?: 'Query', myStoreProducts: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, description: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, stock: number, isActive: boolean, storeId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> }> };
+export type GetMyStoreProductsQuery = { __typename?: 'Query', myStoreProducts: Array<{ __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, description: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, stock: number, isActive: boolean, storeId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> }> };
 
 export type GetMyStoreQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetMyStoreQuery = { __typename?: 'Query', myStore?: { __typename?: 'Store', id: string, name: string, createdAt: string, updatedAt: string, products: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, stock: number, isActive: boolean }> } | null };
+export type GetMyStoreQuery = { __typename?: 'Query', myStore?: { __typename?: 'Store', id: string, name: string, createdAt: string, updatedAt: string, products: Array<{ __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, stock: number, isActive: boolean }> } | null };
 
 export type GetStoresQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetStoresQuery = { __typename?: 'Query', stores: Array<{ __typename?: 'Store', id: string, name: string, createdAt: string, owner: { __typename?: 'User', id: string, name?: string | null }, products: Array<{ __typename?: 'Product', id: string, name: string, category: string, price: number, imageUrl?: string | null, isActive: boolean }> }> };
+export type GetStoresQuery = { __typename?: 'Query', stores: Array<{ __typename?: 'Store', id: string, name: string, createdAt: string, owner: { __typename?: 'User', id: string, name?: string | null }, products: Array<{ __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, imageUrl?: string | null, isActive: boolean }> }> };
 
 export type UpdateProductMutationVariables = Exact<{
   id: Scalars['String']['input'];
   name?: InputMaybe<Scalars['String']['input']>;
+  slug?: InputMaybe<Scalars['String']['input']>;
+  brand?: InputMaybe<Scalars['String']['input']>;
   description?: InputMaybe<Scalars['String']['input']>;
   category?: InputMaybe<Scalars['String']['input']>;
-  price?: InputMaybe<Scalars['Float']['input']>;
+  price?: InputMaybe<Scalars['Decimal']['input']>;
+  originalPrice?: InputMaybe<Scalars['Decimal']['input']>;
+  rating?: InputMaybe<Scalars['Float']['input']>;
+  reviewCount?: InputMaybe<Scalars['Int']['input']>;
   imageUrl?: InputMaybe<Scalars['String']['input']>;
   cloudinaryPublicId?: InputMaybe<Scalars['String']['input']>;
   images?: InputMaybe<Array<ProductImageInput> | ProductImageInput>;
@@ -363,7 +403,7 @@ export type UpdateProductMutationVariables = Exact<{
 }>;
 
 
-export type UpdateProductMutation = { __typename?: 'Mutation', updateProduct: { __typename?: 'Product', id: string, name: string, category: string, price: number, stock: number, isActive: boolean, storeId?: string | null } };
+export type UpdateProductMutation = { __typename?: 'Mutation', updateProduct: { __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, stock: number, isActive: boolean, storeId?: string | null } };
 
 export type UpdateStoreMutationVariables = Exact<{
   name: Scalars['String']['input'];
@@ -382,14 +422,14 @@ export type BecomeSellerMutation = { __typename?: 'Mutation', becomeSeller: { __
 export type GetMySellerFulfillmentsQueryVariables = Exact<{ [key: string]: never; }>;
 
 
-export type GetMySellerFulfillmentsQuery = { __typename?: 'Query', mySellerFulfillments: Array<{ __typename?: 'OrderFulfillment', id: string, orderId: string, status: FulfillmentStatus, createdAt: string, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: number, product: { __typename?: 'Product', id: string, name: string } }> }> };
+export type GetMySellerFulfillmentsQuery = { __typename?: 'Query', mySellerFulfillments: Array<{ __typename?: 'OrderFulfillment', id: string, orderId: string, status: FulfillmentStatus, createdAt: string, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: string, product: { __typename?: 'Product', id: string, name: string } }> }> };
 
 export type GetMySellerSalesOverviewQueryVariables = Exact<{
   range: SellerSalesRange;
 }>;
 
 
-export type GetMySellerSalesOverviewQuery = { __typename?: 'Query', mySellerSalesOverview: { __typename?: 'SellerSalesOverview', summary: { __typename?: 'SellerSalesSummary', grossSales: number, orderCount: number, unitsSold: number, averageOrderValue: number }, dailySales: Array<{ __typename?: 'SellerSalesDay', date: string, grossSales: number, orderCount: number }>, topProducts: Array<{ __typename?: 'SellerTopProduct', productId: string, productName: string, unitsSold: number, grossSales: number }> } };
+export type GetMySellerSalesOverviewQuery = { __typename?: 'Query', mySellerSalesOverview: { __typename?: 'SellerSalesOverview', summary: { __typename?: 'SellerSalesSummary', grossSales: string, orderCount: number, unitsSold: number, averageOrderValue: string }, dailySales: Array<{ __typename?: 'SellerSalesDay', date: string, grossSales: string, orderCount: number }>, topProducts: Array<{ __typename?: 'SellerTopProduct', productId: string, productName: string, unitsSold: number, grossSales: string }> } };
 
 export type UpdateSellerFulfillmentStatusMutationVariables = Exact<{
   id: Scalars['String']['input'];
@@ -397,21 +437,21 @@ export type UpdateSellerFulfillmentStatusMutationVariables = Exact<{
 }>;
 
 
-export type UpdateSellerFulfillmentStatusMutation = { __typename?: 'Mutation', updateSellerFulfillmentStatus: { __typename?: 'OrderFulfillment', id: string, status: FulfillmentStatus, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: number, product: { __typename?: 'Product', id: string, name: string } }> } };
+export type UpdateSellerFulfillmentStatusMutation = { __typename?: 'Mutation', updateSellerFulfillmentStatus: { __typename?: 'OrderFulfillment', id: string, status: FulfillmentStatus, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: string, product: { __typename?: 'Product', id: string, name: string } }> } };
 
 export type GetStorefrontProductsQueryVariables = Exact<{
   input?: InputMaybe<ProductsFilterInput>;
 }>;
 
 
-export type GetStorefrontProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, description: string, category: string, price: number, imageUrl?: string | null, stock: number, isActive: boolean, storeId?: string | null, store?: { __typename?: 'Store', id: string, name: string } | null }> };
+export type GetStorefrontProductsQuery = { __typename?: 'Query', products: Array<{ __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, description: string, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, imageUrl?: string | null, stock: number, isActive: boolean, storeId?: string | null, store?: { __typename?: 'Store', id: string, name: string } | null }> };
 
 export type GetProductQueryVariables = Exact<{
   id: Scalars['String']['input'];
 }>;
 
 
-export type GetProductQuery = { __typename?: 'Query', product?: { __typename?: 'Product', id: string, name: string, description: string, category: string, price: number, imageUrl?: string | null, stock: number, isActive: boolean, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number }>, store?: { __typename?: 'Store', id: string, name: string } | null } | null };
+export type GetProductQuery = { __typename?: 'Query', product?: { __typename?: 'Product', id: string, name: string, slug: string, brand?: string | null, description: string, category: string, price: string, originalPrice?: string | null, rating?: number | null, reviewCount: number, imageUrl?: string | null, stock: number, isActive: boolean, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number }>, store?: { __typename?: 'Store', id: string, name: string } | null } | null };
 
 
 export class TypedDocumentString<TResult, TVariables>
@@ -434,23 +474,33 @@ export class TypedDocumentString<TResult, TVariables>
 }
 
 export const CreateProductDocument = new TypedDocumentString(`
-    mutation CreateProduct($name: String!, $description: String!, $category: String!, $price: Float!, $stock: Int!, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $storeId: String, $isActive: Boolean) {
+    mutation CreateProduct($name: String!, $slug: String, $brand: String, $description: String!, $category: String!, $price: Decimal!, $originalPrice: Decimal, $rating: Float, $reviewCount: Int, $stock: Int!, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $storeId: String, $isActive: Boolean) {
   createProduct(
     name: $name
+    slug: $slug
+    brand: $brand
     description: $description
     category: $category
     price: $price
+    originalPrice: $originalPrice
+    rating: $rating
+    reviewCount: $reviewCount
+    stock: $stock
     imageUrl: $imageUrl
     cloudinaryPublicId: $cloudinaryPublicId
     images: $images
-    stock: $stock
     storeId: $storeId
     isActive: $isActive
   ) {
     id
     name
+    slug
+    brand
     category
     price
+    originalPrice
+    rating
+    reviewCount
     stock
     isActive
     storeId
@@ -542,8 +592,13 @@ export const GetProductsDocument = new TypedDocumentString(`
   products {
     id
     name
+    slug
+    brand
     category
     price
+    originalPrice
+    rating
+    reviewCount
     description
     imageUrl
     cloudinaryPublicId
@@ -575,8 +630,13 @@ export const GetMyStoreProductsDocument = new TypedDocumentString(`
   myStoreProducts(includeInactive: $includeInactive, search: $search) {
     id
     name
+    slug
+    brand
     category
     price
+    originalPrice
+    rating
+    reviewCount
     description
     imageUrl
     cloudinaryPublicId
@@ -620,8 +680,13 @@ export const GetMyStoreDocument = new TypedDocumentString(`
     products {
       id
       name
+      slug
+      brand
       category
       price
+      originalPrice
+      rating
+      reviewCount
       stock
       isActive
     }
@@ -658,8 +723,13 @@ export const GetStoresDocument = new TypedDocumentString(`
     products {
       id
       name
+      slug
+      brand
       category
       price
+      originalPrice
+      rating
+      reviewCount
       imageUrl
       isActive
     }
@@ -684,13 +754,18 @@ export const useGetStoresQuery = <
     )};
 
 export const UpdateProductDocument = new TypedDocumentString(`
-    mutation UpdateProduct($id: String!, $name: String, $description: String, $category: String, $price: Float, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $stock: Int, $isActive: Boolean) {
+    mutation UpdateProduct($id: String!, $name: String, $slug: String, $brand: String, $description: String, $category: String, $price: Decimal, $originalPrice: Decimal, $rating: Float, $reviewCount: Int, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $stock: Int, $isActive: Boolean) {
   updateProduct(
     id: $id
     name: $name
+    slug: $slug
+    brand: $brand
     description: $description
     category: $category
     price: $price
+    originalPrice: $originalPrice
+    rating: $rating
+    reviewCount: $reviewCount
     imageUrl: $imageUrl
     cloudinaryPublicId: $cloudinaryPublicId
     images: $images
@@ -699,8 +774,13 @@ export const UpdateProductDocument = new TypedDocumentString(`
   ) {
     id
     name
+    slug
+    brand
     category
     price
+    originalPrice
+    rating
+    reviewCount
     stock
     isActive
     storeId
@@ -880,9 +960,14 @@ export const GetStorefrontProductsDocument = new TypedDocumentString(`
   products(input: $input) {
     id
     name
+    slug
+    brand
     description
     category
     price
+    originalPrice
+    rating
+    reviewCount
     imageUrl
     stock
     isActive
@@ -916,9 +1001,14 @@ export const GetProductDocument = new TypedDocumentString(`
   product(id: $id) {
     id
     name
+    slug
+    brand
     description
     category
     price
+    originalPrice
+    rating
+    reviewCount
     imageUrl
     media {
       id

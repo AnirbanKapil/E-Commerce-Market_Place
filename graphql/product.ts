@@ -2,8 +2,12 @@ import { gql } from 'graphql-tag'
 import prisma from '@/lib/prisma'
 import type { Prisma } from '@/app/generated/prisma/client'
 import { getCloudinaryClient, isCloudinaryProductPublicId } from '@/lib/cloudinary'
+import { decimalScalar } from './decimalScalar'
+import { slugifyProductName } from '@/lib/productSlug'
 
 export const productTypeDefs = gql`
+  scalar Decimal
+
   input ProductsFilterInput {
     search: String
     category: String
@@ -32,12 +36,18 @@ export const productTypeDefs = gql`
   type Product {
     id: String!
     name: String!
+    slug: String!
+    brand: String
     description: String!
     category: String!
-    price: Float!
+    price: Decimal!
+    originalPrice: Decimal
+    rating: Float
+    reviewCount: Int!
     imageUrl: String
     stock: Int!
     createdAt: String!
+    updatedAt: String!
     isActive: Boolean!
     storeId: String
     store: Store
@@ -54,9 +64,14 @@ export const productTypeDefs = gql`
   extend type Mutation {
     createProduct(
       name: String!
+      slug: String
+      brand: String
       description: String!
       category: String!
-      price: Float!
+      price: Decimal!
+      originalPrice: Decimal
+      rating: Float
+      reviewCount: Int
       imageUrl: String
       cloudinaryPublicId: String
       images: [ProductImageInput!]
@@ -67,9 +82,14 @@ export const productTypeDefs = gql`
     updateProduct(
       id: String!
       name: String
+      slug: String
+      brand: String
       description: String
       category: String
-      price: Float
+      price: Decimal
+      originalPrice: Decimal
+      rating: Float
+      reviewCount: Int
       imageUrl: String
       cloudinaryPublicId: String
       images: [ProductImageInput!]
@@ -95,9 +115,14 @@ interface ProductsArgs {
 
 interface CreateProductArgs {
   name: string
+  slug?: string | null
+  brand?: string | null
   description: string
   category: string
-  price: number
+  price: Prisma.Decimal
+  originalPrice?: Prisma.Decimal | null
+  rating?: number | null
+  reviewCount?: number | null
   stock: number
   imageUrl?: string | null
   cloudinaryPublicId?: string | null
@@ -109,9 +134,14 @@ interface CreateProductArgs {
 interface UpdateProductArgs {
   id: string
   name?: string | null
+  slug?: string | null
+  brand?: string | null
   description?: string | null
   category?: string | null
-  price?: number | null
+  price?: Prisma.Decimal | null
+  originalPrice?: Prisma.Decimal | null
+  rating?: number | null
+  reviewCount?: number | null
   stock?: number | null
   imageUrl?: string | null
   cloudinaryPublicId?: string | null
@@ -131,6 +161,37 @@ interface NormalizedProductImage {
 }
 
 const MAX_PRODUCT_IMAGES = 5
+
+function isSlugUniqueConflict(error: unknown): boolean {
+  if (
+    typeof error !== 'object' ||
+    error === null ||
+    !('code' in error) ||
+    error.code !== 'P2002' ||
+    !('meta' in error) ||
+    typeof error.meta !== 'object' ||
+    error.meta === null ||
+    !('target' in error.meta)
+  ) return false
+  return String(error.meta.target).toLowerCase().includes('slug')
+}
+
+async function findAvailableSlug(
+  client: Context['prisma'],
+  baseSlug: string,
+  exceptId?: string,
+): Promise<string> {
+  let suffix = 1
+  while (true) {
+    const candidate = suffix === 1 ? baseSlug : `${baseSlug}-${suffix}`
+    const existing = await client.product.findUnique({
+      where: { slug: candidate },
+      select: { id: true },
+    })
+    if (!existing || existing.id === exceptId) return candidate
+    suffix += 1
+  }
+}
 
 const requireSellerOrAdmin = (context: Context) => {
   if (!context.user || !['SELLER', 'ADMIN'].includes(context.user.role)) {
@@ -202,6 +263,7 @@ function normalizeProductImages(
 }
 
 export const productResolvers = {
+  Decimal: decimalScalar,
   Query: {
     products: async (_parent: unknown, args: ProductsArgs, context: Context) => {
       const input = args.input ?? {}
@@ -260,6 +322,7 @@ export const productResolvers = {
 
     product: async (_parent: unknown, { id }: { id: string }, context: Context) => {
       const product = await context.prisma.product.findUnique({ where: { id } })
+        ?? await context.prisma.product.findUnique({ where: { slug: id } })
       if (!product || (!product.isActive && context.user?.role !== 'ADMIN')) return null
       return product
     },
@@ -274,8 +337,17 @@ export const productResolvers = {
       if (!name) throw new Error('Product name cannot be empty')
       if (!description) throw new Error('Product description cannot be empty')
       if (!category) throw new Error('Product category cannot be empty')
-      if (!Number.isFinite(args.price) || args.price < 0) {
+      if (!args.price.isFinite() || args.price.isNegative()) {
         throw new Error('Product price must be a non-negative number')
+      }
+      if (args.originalPrice?.isNegative()) {
+        throw new Error('Original price must be a non-negative number')
+      }
+      if (args.rating != null && (!Number.isFinite(args.rating) || args.rating < 0 || args.rating > 5)) {
+        throw new Error('Product rating must be between 0 and 5')
+      }
+      if (args.reviewCount != null && (!Number.isInteger(args.reviewCount) || args.reviewCount < 0)) {
+        throw new Error('Review count must be a non-negative integer')
       }
       if (!Number.isInteger(args.stock) || args.stock < 0) {
         throw new Error('Product stock must be a non-negative integer')
@@ -301,35 +373,48 @@ export const productResolvers = {
           : (validateCloudinaryImage(imageUrl, publicId, storeId), [])
       const primaryImageUrl = images[0]?.url ?? null
 
-      return context.prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
-        const product = await transaction.product.create({
-          data: {
-            name,
-            description,
-            category,
-            price: args.price,
-            imageUrl: primaryImageUrl,
-            stock: args.stock,
-            isActive: args.isActive ?? true,
-            storeId,
-          },
-        })
+      const baseSlug = slugifyProductName(args.slug?.trim() || name)
+      while (true) {
+        const slug = await findAvailableSlug(context.prisma, baseSlug)
+        try {
+          return await context.prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+            const product = await transaction.product.create({
+              data: {
+                name,
+                slug,
+                brand: args.brand?.trim() || null,
+                description,
+                category,
+                price: args.price,
+                originalPrice: args.originalPrice ?? null,
+                rating: args.rating ?? null,
+                reviewCount: args.reviewCount ?? 0,
+                imageUrl: primaryImageUrl,
+                stock: args.stock,
+                isActive: args.isActive ?? true,
+                storeId,
+              },
+            })
 
-        if (images.length) {
-          await transaction.productMedia.createMany({
-            data: images.map((image, sortOrder) => ({
-              productId: product.id,
-              mediaType: 'IMAGE',
-              provider: image.provider,
-              url: image.url,
-              publicId: image.publicId,
-              sortOrder,
-            })),
+            if (images.length) {
+              await transaction.productMedia.createMany({
+                data: images.map((image, sortOrder) => ({
+                  productId: product.id,
+                  mediaType: 'IMAGE',
+                  provider: image.provider,
+                  url: image.url,
+                  publicId: image.publicId,
+                  sortOrder,
+                })),
+              })
+            }
+
+            return product
           })
+        } catch (error) {
+          if (!isSlugUniqueConflict(error)) throw error
         }
-
-        return product
-      })
+      }
     },
 
     updateProduct: async (_parent: unknown, { id, ...input }: UpdateProductArgs, context: Context) => {
@@ -352,14 +437,26 @@ export const productResolvers = {
       if (input.name != null && !input.name.trim()) {
         throw new Error('Product name cannot be empty')
       }
+      if (input.slug != null && !input.slug.trim()) {
+        throw new Error('Product slug cannot be empty')
+      }
+      if (input.rating != null && (!Number.isFinite(input.rating) || input.rating < 0 || input.rating > 5)) {
+        throw new Error('Product rating must be between 0 and 5')
+      }
+      if (input.reviewCount != null && (!Number.isInteger(input.reviewCount) || input.reviewCount < 0)) {
+        throw new Error('Review count must be a non-negative integer')
+      }
       if (input.description != null && !input.description.trim()) {
         throw new Error('Product description cannot be empty')
       }
       if (input.category != null && !input.category.trim()) {
         throw new Error('Product category cannot be empty')
       }
-      if (input.price != null && (!Number.isFinite(input.price) || input.price < 0)) {
+      if (input.price != null && (!input.price.isFinite() || input.price.isNegative())) {
         throw new Error('Product price must be a non-negative number')
+      }
+      if (input.originalPrice != null && (!input.originalPrice.isFinite() || input.originalPrice.isNegative())) {
+        throw new Error('Original price must be a non-negative number')
       }
       if (input.stock != null && (!Number.isInteger(input.stock) || input.stock < 0)) {
         throw new Error('Product stock must be a non-negative integer')
@@ -367,9 +464,20 @@ export const productResolvers = {
 
       const data: Prisma.ProductUpdateInput = {}
       if (input.name != null) data.name = input.name.trim()
+      if (input.slug != null && input.slug.trim() !== product.slug) {
+        data.slug = await findAvailableSlug(
+          context.prisma,
+          slugifyProductName(input.slug.trim()),
+          id,
+        )
+      }
+      if (input.brand != null) data.brand = input.brand.trim() || null
       if (input.description != null) data.description = input.description.trim()
       if (input.category != null) data.category = input.category.trim()
       if (input.price != null) data.price = input.price
+      if (input.originalPrice !== undefined) data.originalPrice = input.originalPrice
+      if (input.rating !== undefined) data.rating = input.rating
+      if (input.reviewCount != null) data.reviewCount = input.reviewCount
       if (input.stock != null) data.stock = input.stock
       if (input.isActive != null) data.isActive = input.isActive
       const imageUrlProvided = Object.prototype.hasOwnProperty.call(input, 'imageUrl')

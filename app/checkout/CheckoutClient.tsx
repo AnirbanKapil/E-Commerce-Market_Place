@@ -3,14 +3,16 @@
 import Image from 'next/image';
 import Link from 'next/link';
 import { useStoreCart, useCheckout, getErrorMessage } from '@/app/storefront/cartApi';
-
-const money = (amount: number) => `$${amount.toFixed(2)}`;
+import { formatMoney, multiplyMoney, totalMoney } from '@/lib/money';
 
 export default function CheckoutClient() {
   const cart = useStoreCart();
   const checkout = useCheckout();
   const items = cart.data?.cart ?? [];
-  const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const subtotal = totalMoney(items.map((item) => ({
+    amount: item.product.price,
+    quantity: item.quantity,
+  })));
 
   if (checkout.data?.checkout) {
     const order = checkout.data.checkout;
@@ -19,7 +21,7 @@ export default function CheckoutClient() {
         <p className="text-sm font-semibold uppercase tracking-wider text-emerald-700 dark:text-emerald-400">Order placed</p>
         <h2 className="mt-2 text-2xl font-bold">Thanks for your order.</h2>
         <p className="mt-2 text-sm text-neutral-600 dark:text-neutral-300">Order {order.id} | {new Date(order.createdAt).toLocaleString()}</p>
-        <p className="mt-4 text-sm">{order.items.length} {order.items.length === 1 ? 'item' : 'items'} | {money(order.totalAmount)} | {order.status.toLowerCase()}</p>
+        <p className="mt-4 text-sm">{order.items.length} {order.items.length === 1 ? 'item' : 'items'} | {formatMoney(order.totalAmount)} | {order.status.toLowerCase()}</p>
         <Link href="/products" className="mt-7 inline-flex rounded-md bg-neutral-900 px-5 py-3 text-sm font-semibold text-white dark:bg-white dark:text-neutral-900">Continue shopping</Link>
       </section>
     );
@@ -53,15 +55,15 @@ export default function CheckoutClient() {
               {product.imageUrl ? <Image src={product.imageUrl} alt={product.name} fill unoptimized sizes="64px" className="object-cover" /> : product.name.charAt(0).toUpperCase()}
             </div>
             <div className="min-w-0 flex-1"><p className="truncate text-sm font-semibold">{product.name}</p><p className="mt-1 text-sm text-neutral-500">Qty {quantity}</p></div>
-            <p className="text-sm font-semibold">{money(product.price * quantity)}</p>
+            <p className="text-sm font-semibold">{multiplyMoney(product.price, quantity)}</p>
           </div>
         ))}
       </section>
 
       <aside className="mt-6 rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
-        <div className="flex justify-between text-sm"><span className="text-neutral-500">Subtotal</span><span>{money(subtotal)}</span></div>
+        <div className="flex justify-between text-sm"><span className="text-neutral-500">Subtotal</span><span>{subtotal}</span></div>
         <div className="mt-3 flex justify-between text-sm"><span className="text-neutral-500">Shipping and taxes</span><span>Not included</span></div>
-        <div className="mt-5 border-t border-neutral-200 pt-5 dark:border-neutral-800"><div className="flex justify-between font-semibold"><span>Order total</span><span>{money(subtotal)}</span></div></div>
+        <div className="mt-5 border-t border-neutral-200 pt-5 dark:border-neutral-800"><div className="flex justify-between font-semibold"><span>Order total</span><span>{subtotal}</span></div></div>
         {checkout.isError && <p role="alert" className="mt-4 text-sm text-red-600 dark:text-red-400">{getErrorMessage(checkout.error)}</p>}
         <button onClick={() => checkout.mutate()} disabled={checkout.isPending} className="mt-6 w-full rounded-md bg-neutral-900 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-700 disabled:cursor-wait disabled:opacity-60 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200">
           {checkout.isPending ? 'Placing order…' : 'Place order'}

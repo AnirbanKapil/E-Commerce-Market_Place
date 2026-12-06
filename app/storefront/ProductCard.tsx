@@ -5,22 +5,24 @@ import Image from 'next/image';
 import { Product } from '@/lib/generated';
 import Link from 'next/link';
 import { getErrorMessage, useAddToCart } from './cartApi';
+import { formatMoney, parseMoneyToMinorUnits } from '@/lib/money';
 
 interface ProductCardProps {
  
-  product: Pick<Product, 'id' | 'name' | 'description' | 'price' | 'imageUrl' | 'stock'>;
+  product: Pick<Product, 'id' | 'slug' | 'name' | 'brand' | 'description' | 'price' | 'originalPrice' | 'imageUrl' | 'stock'>;
 }
 
 export default function ProductCard({ product }: ProductCardProps) {
   const addToCart = useAddToCart();
-  // Use your real database column name 'imageUrl' with a reliable placeholder fallback
   const isOutOfStock = product.stock <= 0;
+  const hasDiscount = product.originalPrice != null &&
+    parseMoneyToMinorUnits(product.originalPrice) > parseMoneyToMinorUnits(product.price);
 
   return (
     <div className="group relative flex flex-col bg-[#f8f6f0] transition-all">
       {/* Product Image Container */}
       <Link
-        href={`/products/${product.id}`}
+        href={`/products/${product.slug}`}
         aria-label={`View ${product.name} details`}
         className="relative block aspect-square w-full overflow-hidden bg-[#eeece6]"
       >
@@ -50,18 +52,22 @@ export default function ProductCard({ product }: ProductCardProps) {
       {/* Product Content Specifications */}
       <div className="flex flex-1 flex-col p-5">
         <h3 className="text-base font-semibold text-neutral-950 line-clamp-1">
-          <Link href={`/products/${product.id}`} className="hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-700">
+          <Link href={`/products/${product.slug}`} className="hover:text-emerald-700 focus-visible:outline-2 focus-visible:outline-emerald-700">
           {product.name}
           </Link>
         </h3>
+        {product.brand && <p className="mt-1 text-xs font-medium text-neutral-500">{product.brand}</p>}
         <p className="mt-2 text-sm leading-5 text-neutral-500 line-clamp-2 flex-1">
           {product.description}
         </p>
         
         <div className="mt-4 flex items-center justify-between">
           <span className="text-lg font-semibold text-neutral-950">
-            ${product.price.toFixed(2)}
+            {formatMoney(product.price)}
           </span>
+          {hasDiscount && (
+            <span className="text-sm text-neutral-500 line-through">{formatMoney(product.originalPrice!)}</span>
+          )}
           <button
             onClick={() => addToCart.mutate({ productId: product.id, quantity: 1 })}
             disabled={isOutOfStock || addToCart.isPending}

@@ -7,9 +7,14 @@ export const GET_STOREFRONT_PRODUCTS = gql`
     products(input: $input) {
       id
       name
+      slug
+      brand
       description
       category
       price
+      originalPrice
+      rating
+      reviewCount
       imageUrl
       stock
       isActive
@@ -24,9 +29,14 @@ export const GET_PRODUCT = gql`
     product(id: $id) {
       id
       name
+      slug
+      brand
       description
       category
       price
+      originalPrice
+      rating
+      reviewCount
       imageUrl
       media {
         id

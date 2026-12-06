@@ -30,8 +30,13 @@ export const GET_PRODUCTS = gql`
     products {
       id
       name
+      slug
+      brand
       category
       price
+      originalPrice
+      rating
+      reviewCount
       description
       imageUrl
       cloudinaryPublicId
@@ -47,8 +52,13 @@ export const GET_MY_STORE_PRODUCTS = gql`
     myStoreProducts(includeInactive: $includeInactive, search: $search) {
       id
       name
+      slug
+      brand
       category
       price
+      originalPrice
+      rating
+      reviewCount
       description
       imageUrl
       cloudinaryPublicId
@@ -76,8 +86,13 @@ export const GET_MY_STORE = gql`
       products {
         id
         name
+        slug
+        brand
         category
         price
+        originalPrice
+        rating
+        reviewCount
         stock
         isActive
       }
@@ -95,8 +110,13 @@ export const GET_STORES = gql`
       products {
         id
         name
+        slug
+        brand
         category
         price
+        originalPrice
+        rating
+        reviewCount
         imageUrl
         isActive
       }
@@ -105,12 +125,17 @@ export const GET_STORES = gql`
 `
 
 export const UPDATE_PRODUCT_MUTATION = gql`
-  mutation UpdateProduct($id: String!, $name: String, $description: String, $category: String, $price: Float, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $stock: Int, $isActive: Boolean) {
-    updateProduct(id: $id, name: $name, description: $description, category: $category, price: $price, imageUrl: $imageUrl, cloudinaryPublicId: $cloudinaryPublicId, images: $images, stock: $stock, isActive: $isActive) {
+  mutation UpdateProduct($id: String!, $name: String, $slug: String, $brand: String, $description: String, $category: String, $price: Decimal, $originalPrice: Decimal, $rating: Float, $reviewCount: Int, $imageUrl: String, $cloudinaryPublicId: String, $images: [ProductImageInput!], $stock: Int, $isActive: Boolean) {
+    updateProduct(id: $id, name: $name, slug: $slug, brand: $brand, description: $description, category: $category, price: $price, originalPrice: $originalPrice, rating: $rating, reviewCount: $reviewCount, imageUrl: $imageUrl, cloudinaryPublicId: $cloudinaryPublicId, images: $images, stock: $stock, isActive: $isActive) {
       id
       name
+      slug
+      brand
       category
       price
+      originalPrice
+      rating
+      reviewCount
       stock
       isActive
       storeId

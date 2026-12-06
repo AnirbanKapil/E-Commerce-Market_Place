@@ -2,7 +2,7 @@
 
 import { gql } from 'graphql-tag'
 import prisma from '@/lib/prisma'
-import type { Prisma } from '@/app/generated/prisma/client'
+import { Prisma } from '@/app/generated/prisma/client'
 
 export const orderTypeDefs = gql`
   enum OrderStatus {
@@ -28,15 +28,15 @@ export const orderTypeDefs = gql`
   }
 
   type SellerSalesSummary {
-    grossSales: Float!
+    grossSales: Decimal!
     orderCount: Int!
     unitsSold: Int!
-    averageOrderValue: Float!
+    averageOrderValue: Decimal!
   }
 
   type SellerSalesDay {
     date: String!
-    grossSales: Float!
+    grossSales: Decimal!
     orderCount: Int!
   }
 
@@ -44,7 +44,7 @@ export const orderTypeDefs = gql`
     productId: String!
     productName: String!
     unitsSold: Int!
-    grossSales: Float!
+    grossSales: Decimal!
   }
 
   type SellerSalesOverview {
@@ -62,13 +62,13 @@ export const orderTypeDefs = gql`
   type OrderItem {
     id: String!
     quantity: Int!
-    price: Float!
+    price: Decimal!
     product: Product!
   }
 
   type Order {
     id: String!
-    totalAmount: Float!
+    totalAmount: Decimal!
     status: OrderStatus!
     createdAt: String!
     items: [OrderItem!]!
@@ -114,7 +114,7 @@ interface CheckoutCartItem {
   quantity: number
   product: {
     name: string
-    price: number
+    price: Prisma.Decimal
     stock: number
     isActive: boolean
     storeId: string | null
@@ -124,14 +124,14 @@ interface CheckoutCartItem {
 type SellerSalesRange = 'DAYS_7' | 'DAYS_30' | 'DAYS_90'
 
 interface SellerSalesSummaryRow {
-  grossSales: number
+  grossSales: Prisma.Decimal
   orderCount: number
   unitsSold: number
 }
 
 interface SellerSalesDayRow {
   date: string
-  grossSales: number
+  grossSales: Prisma.Decimal
   orderCount: number
 }
 
@@ -139,7 +139,7 @@ interface SellerTopProductRow {
   productId: string
   productName: string
   unitsSold: number
-  grossSales: number
+  grossSales: Prisma.Decimal
 }
 
 const sellerSalesRangeDays: Record<SellerSalesRange, number> = {
@@ -226,7 +226,7 @@ export const orderResolvers = {
       ] = await Promise.all([
         context.prisma.$queryRaw<SellerSalesSummaryRow[]>`
           SELECT
-            COALESCE(SUM(oi."price" * oi."quantity"), 0)::double precision AS "grossSales",
+            COALESCE(SUM(oi."price" * oi."quantity"), 0)::numeric AS "grossSales",
             COUNT(DISTINCT f."id")::integer AS "orderCount",
             COALESCE(SUM(oi."quantity"), 0)::integer AS "unitsSold"
           FROM "OrderFulfillment" f
@@ -239,7 +239,7 @@ export const orderResolvers = {
         context.prisma.$queryRaw<SellerSalesDayRow[]>`
           SELECT
             to_char(date_trunc('day', f."createdAt"), 'YYYY-MM-DD') AS "date",
-            SUM(oi."price" * oi."quantity")::double precision AS "grossSales",
+            SUM(oi."price" * oi."quantity")::numeric AS "grossSales",
             COUNT(DISTINCT f."id")::integer AS "orderCount"
           FROM "OrderFulfillment" f
           INNER JOIN "OrderItem" oi ON oi."fulfillmentId" = f."id"
@@ -255,7 +255,7 @@ export const orderResolvers = {
             p."id" AS "productId",
             p."name" AS "productName",
             SUM(oi."quantity")::integer AS "unitsSold",
-            SUM(oi."price" * oi."quantity")::double precision AS "grossSales"
+            SUM(oi."price" * oi."quantity")::numeric AS "grossSales"
           FROM "OrderFulfillment" f
           INNER JOIN "OrderItem" oi ON oi."fulfillmentId" = f."id"
           INNER JOIN "Product" p ON p."id" = oi."productId"
@@ -271,7 +271,7 @@ export const orderResolvers = {
 
       const summary = summaryRows[0]
       const orderCount = summary?.orderCount ?? 0
-      const grossSales = summary?.grossSales ?? 0
+      const grossSales = summary?.grossSales ?? new Prisma.Decimal(0)
       const dailySalesByDate = new Map<string, SellerSalesDayRow>(
         dailyRows.map((day): [string, SellerSalesDayRow] => [day.date, day]),
       )
@@ -281,13 +281,15 @@ export const orderResolvers = {
           grossSales,
           orderCount,
           unitsSold: summary?.unitsSold ?? 0,
-          averageOrderValue: orderCount > 0 ? grossSales / orderCount : 0,
+          averageOrderValue: orderCount > 0
+            ? grossSales.dividedBy(orderCount).toDecimalPlaces(2)
+            : new Prisma.Decimal(0),
         },
         dailySales: dailySalesDays.map((date) => {
           const day = dailySalesByDate.get(date)
           return {
             date,
-            grossSales: day?.grossSales ?? 0,
+            grossSales: day?.grossSales ?? new Prisma.Decimal(0),
             orderCount: day?.orderCount ?? 0,
           }
         }),
@@ -391,7 +393,13 @@ export const orderResolvers = {
       }
 
       
-      const totalAmount = cartItems.reduce((sum, item) => sum + (item.product.price * item.quantity), 0)
+      const totalAmount = cartItems.reduce(
+        (sum, item) => sum.plus(item.product.price.mul(item.quantity)),
+        new Prisma.Decimal(0),
+      )
+      if (totalAmount.greaterThan('99999999.99')) {
+        throw new Error('Order total exceeds the maximum supported amount')
+      }
 
       return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
         const newOrder = await tx.order.create({

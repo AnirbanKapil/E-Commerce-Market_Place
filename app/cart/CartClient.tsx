@@ -8,16 +8,19 @@ import {
   useStoreCart,
   useUpdateCartItem,
 } from '@/app/storefront/cartApi';
-
-const money = (amount: number) => `$${amount.toFixed(2)}`;
+import { multiplyMoney, totalMoney } from '@/lib/money';
 
 export default function CartClient() {
   const { data, isLoading, isError, error, refetch } = useStoreCart();
   const updateCartItem = useUpdateCartItem();
   const removeCartItem = useRemoveCartItem();
   const items = data?.cart ?? [];
-  const subtotal = items.reduce((sum, item) => sum + item.product.price * item.quantity, 0);
+  const subtotal = totalMoney(items.map((item) => ({
+    amount: item.product.price,
+    quantity: item.quantity,
+  })));
   const cartActionError = updateCartItem.error ?? removeCartItem.error;
+  const firstImageItemId = items.find((item) => item.product.imageUrl)?.id;
 
   if (isLoading) return <p className="mt-10 text-sm text-neutral-500">Loading your cart…</p>;
 
@@ -60,7 +63,7 @@ export default function CartClient() {
         {items.map(({ id, quantity, product }) => (
           <article key={id} className="flex gap-5 py-6 first:pt-0">
             <div className="relative flex h-24 w-24 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-neutral-100 text-2xl font-bold text-neutral-400 dark:bg-neutral-900 dark:text-neutral-600">
-              {product.imageUrl ? <Image src={product.imageUrl} alt={product.name} fill unoptimized sizes="96px" className="object-cover" /> : product.name.charAt(0).toUpperCase()}
+              {product.imageUrl ? <Image src={product.imageUrl} alt={product.name} fill unoptimized sizes="96px" loading={id === firstImageItemId ? 'eager' : undefined} className="object-cover" /> : product.name.charAt(0).toUpperCase()}
             </div>
             <div className="flex min-w-0 flex-1 justify-between gap-4">
               <div>
@@ -98,7 +101,7 @@ export default function CartClient() {
                   </button>
                 </div>
               </div>
-              <p className="shrink-0 font-semibold">{money(product.price * quantity)}</p>
+              <p className="shrink-0 font-semibold">{multiplyMoney(product.price, quantity)}</p>
             </div>
           </article>
         ))}
@@ -106,10 +109,10 @@ export default function CartClient() {
 
       <aside className="h-fit rounded-xl border border-neutral-200 p-6 dark:border-neutral-800">
         <h2 className="text-lg font-semibold">Order summary</h2>
-        <div className="mt-6 flex justify-between text-sm"><span className="text-neutral-500">Subtotal</span><span>{money(subtotal)}</span></div>
+        <div className="mt-6 flex justify-between text-sm"><span className="text-neutral-500">Subtotal</span><span>{subtotal}</span></div>
         <p className="mt-3 text-xs leading-5 text-neutral-500">Shipping and taxes, if applicable, are not included in this total.</p>
         <div className="mt-6 border-t border-neutral-200 pt-5 dark:border-neutral-800">
-          <div className="flex justify-between font-semibold"><span>Total</span><span>{money(subtotal)}</span></div>
+          <div className="flex justify-between font-semibold"><span>Total</span><span>{subtotal}</span></div>
           <Link href="/checkout" className="mt-6 flex w-full justify-center rounded-md bg-neutral-900 px-4 py-3 text-sm font-semibold text-white hover:bg-neutral-700 dark:bg-white dark:text-neutral-900 dark:hover:bg-neutral-200">Continue to checkout</Link>
         </div>
       </aside>

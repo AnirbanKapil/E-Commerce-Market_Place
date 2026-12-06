@@ -21,16 +21,12 @@ import {
   useUpdateStoreMutation,
 } from '@/lib/generated';
 import ProductFormDrawer from '@/app/components/ProductFormDrawer';
+import { formatMoney, multiplyMoney, parseMoneyToMinorUnits, totalMoney } from '@/lib/money';
 
 type SellerProduct = GetMyStoreProductsQuery['myStoreProducts'][number];
 type SellerFulfillment = GetMySellerFulfillmentsQuery['mySellerFulfillments'][number];
 type SellerSalesOverview = GetMySellerSalesOverviewQuery['mySellerSalesOverview'];
 
-const currency = new Intl.NumberFormat('en-US', {
-  style: 'currency',
-  currency: 'USD',
-  maximumFractionDigits: 2,
-});
 const emptyProducts: SellerProduct[] = [];
 
 function formatSalesDay(day: string): string {
@@ -197,7 +193,10 @@ export default function SellerWorkspacePage() {
     : null;
   const salesOverview: SellerSalesOverview | undefined = salesQuery.data?.mySellerSalesOverview;
   const salesDailyRows = salesOverview?.dailySales ?? [];
-  const maxDailyGrossSales = Math.max(1, ...salesDailyRows.map((day) => day.grossSales));
+  const maxDailyGrossSales = salesDailyRows.reduce((maximum, day) => {
+    const amount = parseMoneyToMinorUnits(day.grossSales);
+    return amount > maximum ? amount : maximum;
+  }, 0n);
   const salesDateLabelStep = Math.max(1, Math.ceil(salesDailyRows.length / 6));
 
   const nextFulfillmentStatus = (fulfillment: SellerFulfillment) => {
@@ -401,7 +400,7 @@ export default function SellerWorkspacePage() {
                           <p className="font-semibold text-neutral-950">{product.name}</p>
                           <p className="mt-1 max-w-xs truncate text-xs text-neutral-500">{product.category}</p>
                         </td>
-                        <td className="px-4 py-4 whitespace-nowrap">{currency.format(product.price)}</td>
+                        <td className="px-4 py-4 whitespace-nowrap">{formatMoney(product.price)}</td>
                         <td className="px-4 py-4 whitespace-nowrap">{product.stock} units</td>
                         <td className="px-4 py-4">
                           <span className={`inline-flex rounded-full px-2.5 py-1 text-xs font-semibold ${
@@ -468,10 +467,10 @@ export default function SellerWorkspacePage() {
                 {fulfillmentsQuery.data.mySellerFulfillments.map((fulfillment) => {
                   const nextStatus = nextFulfillmentStatus(fulfillment);
                   const actionLabel = fulfillmentActionLabel(fulfillment);
-                  const fulfillmentTotal = fulfillment.items.reduce(
-                    (total, item) => total + item.price * item.quantity,
-                    0,
-                  );
+                  const fulfillmentTotal = totalMoney(fulfillment.items.map((item) => ({
+                    amount: item.price,
+                    quantity: item.quantity,
+                  })));
 
                   return (
                     <article
@@ -500,7 +499,7 @@ export default function SellerWorkspacePage() {
                               <span className="ml-2 text-neutral-500">× {item.quantity}</span>
                             </span>
                             <span className="shrink-0 font-medium">
-                              {currency.format(item.price * item.quantity)}
+                              {multiplyMoney(item.price, item.quantity)}
                             </span>
                           </li>
                         ))}
@@ -508,7 +507,7 @@ export default function SellerWorkspacePage() {
 
                       <div className="mt-4 flex flex-wrap items-center justify-between gap-3">
                         <p className="text-sm font-semibold">
-                          Store items: {currency.format(fulfillmentTotal)}
+                          Store items: {fulfillmentTotal}
                         </p>
                         {nextStatus && actionLabel && (
                           <button
@@ -584,10 +583,10 @@ export default function SellerWorkspacePage() {
               <>
                 <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-4">
                   {[
-                    ['Gross sales', currency.format(salesOverview.summary.grossSales), 'Before fees and payment reconciliation'],
+                    ['Gross sales', formatMoney(salesOverview.summary.grossSales), 'Before fees and payment reconciliation'],
                     ['Store orders', salesOverview.summary.orderCount.toLocaleString('en-IN'), 'Non-cancelled seller fulfillments'],
                     ['Units sold', salesOverview.summary.unitsSold.toLocaleString('en-IN'), 'Across your products'],
-                    ['Avg. store order', currency.format(salesOverview.summary.averageOrderValue), 'Gross sales divided by store orders'],
+                    ['Avg. store order', formatMoney(salesOverview.summary.averageOrderValue), 'Gross sales divided by store orders'],
                   ].map(([label, value, caption]) => (
                     <article key={label} className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5">
                       <p className="text-xs font-bold uppercase tracking-[0.12em] text-neutral-500">{label}</p>
@@ -610,14 +609,15 @@ export default function SellerWorkspacePage() {
                       >
                         {salesDailyRows.map((day, index) => {
                           const showDate = index % salesDateLabelStep === 0 || index === salesDailyRows.length - 1;
-                          const barHeight = day.grossSales > 0
-                            ? Math.max(4, (day.grossSales / maxDailyGrossSales) * 100)
+                          const dayGrossSales = parseMoneyToMinorUnits(day.grossSales);
+                          const barHeight = dayGrossSales > 0n && maxDailyGrossSales > 0n
+                            ? Math.max(4, Number(dayGrossSales * 100n / maxDailyGrossSales))
                             : 0;
                           return (
                             <div
                               key={day.date}
                               className="flex h-full min-w-0 flex-1 flex-col items-center justify-end"
-                              title={`${formatSalesDay(day.date)}: ${currency.format(day.grossSales)}`}
+                              title={`${formatSalesDay(day.date)}: ${formatMoney(day.grossSales)}`}
                             >
                               <div
                                 className="w-full max-w-8 rounded-t bg-emerald-700"
@@ -652,7 +652,7 @@ export default function SellerWorkspacePage() {
                               </div>
                             </div>
                             <span className="shrink-0 text-sm font-semibold">
-                              {currency.format(product.grossSales)}
+                              {formatMoney(product.grossSales)}
                             </span>
                           </li>
                         ))}
