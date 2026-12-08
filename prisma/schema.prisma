@@ -100,6 +100,7 @@ model User {
   cartItems CartItem[]
   orders    Order[]
   store     Store?
+  payments  Payment[]
 }
 
 model Store {
@@ -138,8 +139,107 @@ model Order {
   userId String
   user   User   @relation(fields: [userId], references: [id], onDelete: Cascade)
 
-  items        OrderItem[]
-  fulfillments OrderFulfillment[]
+  successfulPaymentId String?   @unique
+  successfulPayment   Payment?  @relation("SuccessfulOrderPayment", fields: [successfulPaymentId], references: [id], onDelete: Restrict)
+  paymentAttempts     Payment[] @relation("OrderPaymentAttempts")
+  items               OrderItem[]
+  fulfillments        OrderFulfillment[]
+}
+
+model Payment {
+  id                    String                 @id @default(cuid())
+  attemptKey            String                 @unique
+  razorpayOrderId       String?                @unique
+  razorpayPaymentId     String?                @unique
+  razorpaySignature     String?
+  signatureVerifiedAt   DateTime?
+  amountPaise           BigInt
+  currency              String                 @default("INR")
+  status                GatewayPaymentStatus   @default(CREATING)
+  fulfillmentStatus     LocalFulfillmentStatus @default(PENDING)
+  reconciliationStatus  ReconciliationStatus   @default(NOT_REQUIRED)
+  failureCode           String?
+  failureDescription    String?
+  capturedAt            DateTime?
+  createdAt             DateTime               @default(now())
+  updatedAt             DateTime               @updatedAt
+
+  orderId String
+  order   Order  @relation("OrderPaymentAttempts", fields: [orderId], references: [id], onDelete: Restrict)
+
+  userId String?
+  user   User? @relation(fields: [userId], references: [id], onDelete: SetNull)
+
+  snapshotItems      PaymentSnapshotItem[]
+  refundAttempts     PaymentRefundAttempt[]
+  webhookEvents      RazorpayWebhookEvent[]
+  successfulForOrder Order? @relation("SuccessfulOrderPayment")
+
+  @@index([orderId, status])
+  @@index([userId, status, createdAt])
+  @@index([status, createdAt])
+  @@index([razorpayPaymentId])
+}
+
+model PaymentSnapshotItem {
+  id          String  @id @default(cuid())
+  paymentId   String
+  payment     Payment @relation(fields: [paymentId], references: [id], onDelete: Cascade)
+  productId   String
+  productName String
+  quantity    Int
+  unitPrice   Decimal @db.Decimal(10, 2)
+  storeId     String?
+  storeName   String?
+
+  @@unique([paymentId, productId])
+  @@index([productId])
+  @@index([storeId])
+}
+
+model PaymentRefundAttempt {
+  id               String       @id @default(cuid())
+  attemptKey       String       @unique
+  razorpayRefundId String?      @unique
+  amountPaise      BigInt
+  status           RefundStatus @default(REQUESTED)
+  reason           String?
+  requestedAt      DateTime     @default(now())
+  refundedAt       DateTime?
+  lastError        String?
+  createdAt        DateTime     @default(now())
+  updatedAt        DateTime     @updatedAt
+
+  paymentId String
+  payment   Payment @relation(fields: [paymentId], references: [id], onDelete: Restrict)
+
+  @@index([paymentId, status])
+  @@index([status, updatedAt])
+}
+
+model RazorpayWebhookEvent {
+  id             String             @id @default(cuid())
+  eventKey       String             @unique
+  eventName      String
+  payload        Json
+  signatureValid Boolean            @default(false)
+  status         WebhookEventStatus @default(RECEIVED)
+  attemptCount   Int                @default(0)
+  leaseOwner     String?
+  lockedAt       DateTime?
+  nextAttemptAt  DateTime           @default(now())
+  processedAt    DateTime?
+  lastError      String?
+  receivedAt     DateTime           @default(now())
+  createdAt      DateTime           @default(now())
+  updatedAt      DateTime           @updatedAt
+
+  paymentId String?
+  payment   Payment? @relation(fields: [paymentId], references: [id], onDelete: SetNull)
+
+  @@index([status, nextAttemptAt])
+  @@index([eventName, receivedAt])
+  @@index([paymentId, status])
 }
 
 model OrderFulfillment {
@@ -191,6 +291,9 @@ enum OrderStatus {
   SHIPPED
   DELIVERED
   CANCELLED
+  REFUND_PENDING
+  REFUND_FAILED
+  REFUNDED
 }
 
 enum FulfillmentStatus {
@@ -215,4 +318,41 @@ enum Role {
   USER
   ADMIN
   SELLER
+}
+
+enum GatewayPaymentStatus {
+  CREATING
+  CREATED
+  AUTHORIZED
+  CAPTURED
+  FAILED
+  CANCELLED
+  EXPIRED
+}
+
+enum LocalFulfillmentStatus {
+  PENDING
+  COMMITTED
+  STOCK_UNAVAILABLE
+}
+
+enum ReconciliationStatus {
+  NOT_REQUIRED
+  PENDING
+  COMPLETED
+  FAILED
+}
+
+enum RefundStatus {
+  REQUESTED
+  PROCESSING
+  COMPLETED
+  FAILED
+}
+
+enum WebhookEventStatus {
+  RECEIVED
+  PROCESSING
+  PROCESSED
+  FAILED
 }
