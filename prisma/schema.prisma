@@ -178,7 +178,6 @@ model Payment {
   @@index([orderId, status])
   @@index([userId, status, createdAt])
   @@index([status, createdAt])
-  @@index([razorpayPaymentId])
 }
 
 model PaymentSnapshotItem {
