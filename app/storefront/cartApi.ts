@@ -16,19 +16,6 @@ export type StoreCartItem = {
   };
 };
 
-export type PlacedOrder = {
-  id: string;
-  totalAmount: string;
-  status: string;
-  createdAt: string;
-  items: Array<{
-    id: string;
-    quantity: number;
-    price: string;
-    product: StoreCartItem['product'];
-  }>;
-};
-
 export const cartQueryKey = ['StoreCart'] as const;
 
 const CART_QUERY = `
@@ -64,23 +51,6 @@ const UPDATE_CART_ITEM_MUTATION = `
 const REMOVE_CART_ITEM_MUTATION = `
   mutation RemoveCartItem($cartItemId: String!) {
     removeCartItem(cartItemId: $cartItemId)
-  }
-`;
-
-const CHECKOUT_MUTATION = `
-  mutation Checkout {
-    checkout {
-      id
-      totalAmount
-      status
-      createdAt
-      items {
-        id
-        quantity
-        price
-        product { id name description price imageUrl stock }
-      }
-    }
   }
 `;
 
@@ -124,22 +94,6 @@ export function useRemoveCartItem() {
   return useMutation({
     mutationFn: (variables: { cartItemId: string }) => removeCartItem(variables),
     onSuccess: () => queryClient.invalidateQueries({ queryKey: cartQueryKey }),
-  });
-}
-
-export function useCheckout() {
-  const queryClient = useQueryClient();
-  return useMutation({
-    mutationFn: useCustomFetcher<{ checkout: PlacedOrder }, Record<string, never>>(
-      CHECKOUT_MUTATION,
-    ),
-    onSuccess: async () => {
-      await Promise.all([
-        queryClient.invalidateQueries({ queryKey: cartQueryKey }),
-        queryClient.invalidateQueries({ queryKey: ['GetStorefrontProducts'] }),
-        queryClient.invalidateQueries({ queryKey: ['GetProducts'] }),
-      ]);
-    },
   });
 }
 

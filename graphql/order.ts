@@ -94,7 +94,6 @@ export const orderTypeDefs = gql`
     addToCart(productId: String!, quantity: Int!): CartItem!
     updateCartItem(cartItemId: String!, quantity: Int!): CartItem!
     removeCartItem(cartItemId: String!): Boolean!
-    checkout: Order!
     updateSellerFulfillmentStatus(id: String!, status: FulfillmentStatus!): OrderFulfillment!
   }
 `
@@ -106,19 +105,6 @@ interface SellerOrderContext {
 
 interface OrderContext extends SellerOrderContext {
   session?: { user?: { email?: string | null } }
-}
-
-interface CheckoutCartItem {
-  id: string
-  productId: string
-  quantity: number
-  product: {
-    name: string
-    price: Prisma.Decimal
-    stock: number
-    isActive: boolean
-    storeId: string | null
-  }
 }
 
 type SellerSalesRange = 'DAYS_7' | 'DAYS_30' | 'DAYS_90'
@@ -146,6 +132,20 @@ const sellerSalesRangeDays: Record<SellerSalesRange, number> = {
   DAYS_7: 7,
   DAYS_30: 30,
   DAYS_90: 90,
+}
+
+async function lockCartOwner(transaction: Prisma.TransactionClient, userId: string) {
+  const lockedUser = await transaction.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "User" WHERE "id" = ${userId} FOR UPDATE
+  `
+  if (lockedUser.length === 0) throw new Error('User record not found')
+}
+
+async function lockCartProduct(transaction: Prisma.TransactionClient, productId: string) {
+  const lockedProduct = await transaction.$queryRaw<Array<{ id: string }>>`
+    SELECT "id" FROM "Product" WHERE "id" = ${productId} FOR SHARE
+  `
+  if (lockedProduct.length === 0) throw new Error('This product is not available')
 }
 
 function getUtcDayKeys(start: Date, count: number): string[] {
@@ -307,25 +307,30 @@ export const orderResolvers = {
       if (!email) throw new Error("Not authenticated")
       if (!Number.isInteger(quantity) || quantity < 1) throw new Error('Quantity must be a positive integer')
 
-      const product = await prisma.product.findUnique({ where: { id: productId } })
-      if (!product || !product.isActive) throw new Error('This product is not available')
-      
       const user = await prisma.user.findUnique({ where: { email } })
       if (!user) throw new Error("User record not found")
 
-      const existingCartItem = await prisma.cartItem.findUnique({
-        where: { userId_productId: { userId: user.id, productId } },
-      })
-      const requestedQuantity = (existingCartItem?.quantity ?? 0) + quantity
-      if (product.stock < requestedQuantity) {
-        throw new Error(`Only ${product.stock} units are currently available`)
-      }
+      return prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+        await lockCartOwner(transaction, user.id)
+        await lockCartProduct(transaction, productId)
 
-      return await prisma.cartItem.upsert({
-        where: { userId_productId: { userId: user.id, productId } },
-        update: { quantity: { increment: quantity } },
-        create: { userId: user.id, productId, quantity },
-        include: { product: true }
+        const product = await transaction.product.findUnique({ where: { id: productId } })
+        if (!product || !product.isActive) throw new Error('This product is not available')
+
+        const existingCartItem = await transaction.cartItem.findUnique({
+          where: { userId_productId: { userId: user.id, productId } },
+        })
+        const requestedQuantity = (existingCartItem?.quantity ?? 0) + quantity
+        if (product.stock < requestedQuantity) {
+          throw new Error(`Only ${product.stock} units are currently available`)
+        }
+
+        return transaction.cartItem.upsert({
+          where: { userId_productId: { userId: user.id, productId } },
+          update: { quantity: { increment: quantity } },
+          create: { userId: user.id, productId, quantity },
+          include: { product: true },
+        })
       })
     },
     updateCartItem: async (
@@ -339,20 +344,34 @@ export const orderResolvers = {
         throw new Error('Quantity must be a positive integer')
       }
 
-      const cartItem = await prisma.cartItem.findFirst({
-        where: { id: cartItemId, user: { email } },
-        include: { product: true },
-      })
-      if (!cartItem) throw new Error('Cart item not found')
-      if (!cartItem.product.isActive) throw new Error('This product is no longer available')
-      if (quantity > cartItem.product.stock) {
-        throw new Error(`Only ${cartItem.product.stock} units are currently available`)
-      }
+      const user = await prisma.user.findUnique({ where: { email } })
+      if (!user) throw new Error('User record not found')
 
-      return prisma.cartItem.update({
-        where: { id: cartItem.id },
-        data: { quantity },
-        include: { product: true },
+      return prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+        await lockCartOwner(transaction, user.id)
+        const cartItem = await transaction.cartItem.findFirst({
+          where: { id: cartItemId, userId: user.id },
+          select: { id: true, productId: true },
+        })
+        if (!cartItem) throw new Error('Cart item not found')
+
+        await lockCartProduct(transaction, cartItem.productId)
+        const product = await transaction.product.findUnique({
+          where: { id: cartItem.productId },
+          select: { isActive: true, stock: true },
+        })
+        if (!product || !product.isActive) {
+          throw new Error('This product is no longer available')
+        }
+        if (quantity > product.stock) {
+          throw new Error(`Only ${product.stock} units are currently available`)
+        }
+
+        return transaction.cartItem.update({
+          where: { id: cartItem.id },
+          data: { quantity },
+          include: { product: true },
+        })
       })
     },
     removeCartItem: async (
@@ -363,93 +382,16 @@ export const orderResolvers = {
       const email = context.session?.user?.email
       if (!email) throw new Error("Not authenticated")
 
-      const result = await prisma.cartItem.deleteMany({
-        where: { id: cartItemId, user: { email } },
-      })
-      if (result.count === 0) throw new Error('Cart item not found')
-      return true
-    },
-    checkout: async (
-      _parent: unknown,
-      _args: Record<string, never>,
-      context: OrderContext,
-    ) => {
-      const email = context.session?.user?.email
-      if (!email) throw new Error("Not authenticated")
+      const user = await prisma.user.findUnique({ where: { email }, select: { id: true } })
+      if (!user) throw new Error('User record not found')
 
-      const user = await prisma.user.findUnique({
-        where: { email },
-        include: { cartItems: { include: { product: true } } }
-      })
-
-      if (!user || user.cartItems.length === 0) throw new Error("Your shopping cart is empty")
-
-      const cartItems: CheckoutCartItem[] = user.cartItems
-      for (const item of cartItems) {
-        if (!item.product.isActive) throw new Error(`${item.product.name} is no longer available`)
-        if (item.product.stock < item.quantity) {
-          throw new Error(`Insufficient inventory for product: ${item.product.name}`)
-        }
-      }
-
-      
-      const totalAmount = cartItems.reduce(
-        (sum, item) => sum.plus(item.product.price.mul(item.quantity)),
-        new Prisma.Decimal(0),
-      )
-      if (totalAmount.greaterThan('99999999.99')) {
-        throw new Error('Order total exceeds the maximum supported amount')
-      }
-
-      return await prisma.$transaction(async (tx: Prisma.TransactionClient) => {
-        const newOrder = await tx.order.create({
-          data: {
-            userId: user.id,
-            totalAmount,
-            status: 'PENDING'
-          }
+      return prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+        await lockCartOwner(transaction, user.id)
+        const result = await transaction.cartItem.deleteMany({
+          where: { id: cartItemId, userId: user.id },
         })
-
-        const fulfillmentIds = new Map<string, string>()
-        for (const item of cartItems) {
-          const storeId = item.product.storeId
-          if (storeId && !fulfillmentIds.has(storeId)) {
-            const fulfillment = await tx.orderFulfillment.create({
-              data: {
-                orderId: newOrder.id,
-                storeId,
-              },
-              select: { id: true },
-            })
-            fulfillmentIds.set(storeId, fulfillment.id)
-          }
-        }
-
-        for (const item of cartItems) {
-          await tx.product.update({
-            where: { id: item.productId },
-            data: { stock: { decrement: item.quantity } }
-          })
-
-          await tx.orderItem.create({
-            data: {
-              orderId: newOrder.id,
-              productId: item.productId,
-              quantity: item.quantity,
-              price: item.product.price,
-              fulfillmentId: item.product.storeId
-                ? fulfillmentIds.get(item.product.storeId)
-                : null,
-            }
-          })
-        }
-
-        await tx.cartItem.deleteMany({ where: { userId: user.id } })
-
-        return await tx.order.findUnique({
-          where: { id: newOrder.id },
-          include: { items: { include: { product: true } } }
-        })
+        if (result.count === 0) throw new Error('Cart item not found')
+        return true
       })
     },
     updateSellerFulfillmentStatus: async (
