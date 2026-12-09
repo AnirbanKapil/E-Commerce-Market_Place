@@ -11,6 +11,9 @@ export const orderTypeDefs = gql`
     SHIPPED
     DELIVERED
     CANCELLED
+    REFUND_PENDING
+    REFUND_FAILED
+    REFUNDED
   }
 
   enum FulfillmentStatus {

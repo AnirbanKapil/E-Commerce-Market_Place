@@ -32,6 +32,11 @@ type PaymentForRecovery = {
   };
 };
 
+type PaymentAttemptState = Pick<
+  PaymentForRecovery,
+  'status' | 'failureCode' | 'reconciliationStatus' | 'razorpayOrderId'
+>;
+
 type RazorpayOrder = Orders.RazorpayOrder;
 
 type OrderLookupResult =
@@ -160,6 +165,15 @@ function isDuplicateReceiptError(error: {
     details.includes('duplicate') ||
     details.includes('same receipt') ||
     (details.includes('receipt') && (details.includes('already') || details.includes('exists')))
+  );
+}
+
+function isDefinitivelyRejectedWithoutOrder(payment: PaymentAttemptState): boolean {
+  return (
+    payment.status === 'FAILED' &&
+    payment.failureCode === DEFINITELY_REJECTED_CODE &&
+    payment.reconciliationStatus === 'NOT_REQUIRED' &&
+    payment.razorpayOrderId === null
   );
 }
 
@@ -579,17 +593,11 @@ export async function POST(request: NextRequest) {
       }
 
       const unresolvedAttempts = previousAttempts.filter((attempt) =>
-        attempt.razorpayOrderId !== null ||
-        attempt.failureCode !== DEFINITELY_REJECTED_CODE ||
-        attempt.status !== 'FAILED',
+        !isDefinitivelyRejectedWithoutOrder(attempt),
       );
 
       if (previousAttemptForKey) {
-        if (
-          previousAttemptForKey.status === 'FAILED' &&
-          previousAttemptForKey.failureCode === DEFINITELY_REJECTED_CODE &&
-          !previousAttemptForKey.razorpayOrderId
-        ) {
+        if (isDefinitivelyRejectedWithoutOrder(previousAttemptForKey)) {
           throw new PaymentRequestError(
             'Razorpay rejected this checkout attempt. Start a new checkout attempt.',
             409,
@@ -751,18 +759,27 @@ export async function POST(request: NextRequest) {
     }
 
     if ('otherPaymentsToReconcile' in result) {
+      let reconciliationPending = false;
       for (const payment of result.otherPaymentsToReconcile) {
         if (payment.order.userId !== userId) {
           await markPaymentForReconciliation(
             payment.id,
             'The payment is not associated with the authenticated customer order.',
           );
+          reconciliationPending = true;
           continue;
         }
-        await reconcilePaymentAttempt(payment);
+        const outcome = await reconcilePaymentAttempt(payment);
+        if (outcome.kind === 'pending') reconciliationPending = true;
+      }
+      if (reconciliationPending) {
+        return NextResponse.json(
+          { error: 'A previous checkout is still being reconciled. Please try again later.' },
+          { status: 503 },
+        );
       }
       return NextResponse.json(
-        { error: 'A previous checkout must be reconciled before starting another payment.' },
+        { error: 'A previous Razorpay order may still be payable; another checkout is blocked.' },
         { status: 409 },
       );
     }
