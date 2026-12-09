@@ -15,4 +15,5 @@ const razorpay = new Razorpay({
   key_secret: keySecret,
 });
 
+export const razorpayKeyId = keyId;
 export default razorpay;
