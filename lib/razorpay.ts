@@ -1,4 +1,5 @@
 import 'server-only';
+import { createHmac, timingSafeEqual } from 'node:crypto';
 import Razorpay from 'razorpay';
 
 const keyId = process.env.RAZORPAY_KEY_ID;
@@ -10,10 +11,29 @@ if (!keyId || !keySecret) {
   );
 }
 
+const configuredKeySecret = keySecret;
 const razorpay = new Razorpay({
   key_id: keyId,
   key_secret: keySecret,
 });
 
 export const razorpayKeyId = keyId;
+
+export function verifyRazorpaySignature(
+  razorpayOrderId: string,
+  razorpayPaymentId: string,
+  suppliedSignature: string,
+): boolean {
+  if (!/^[a-fA-F0-9]{64}$/.test(suppliedSignature)) {
+    return false;
+  }
+
+  const expected = createHmac('sha256', configuredKeySecret)
+    .update(`${razorpayOrderId}|${razorpayPaymentId}`)
+    .digest();
+  const supplied = Buffer.from(suppliedSignature, 'hex');
+
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
 export default razorpay;
