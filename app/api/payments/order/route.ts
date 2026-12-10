@@ -177,6 +177,22 @@ function isDefinitivelyRejectedWithoutOrder(payment: PaymentAttemptState): boole
   );
 }
 
+function isSuccessfullyCommittedPayment(payment: {
+  id: string;
+  userId: string | null;
+  status: string;
+  fulfillmentStatus: string;
+  order: { userId: string; successfulPaymentId: string | null };
+}, userId: string): boolean {
+  return (
+    payment.status === 'CAPTURED' &&
+    payment.fulfillmentStatus === 'COMMITTED' &&
+    payment.userId === userId &&
+    payment.order.userId === userId &&
+    payment.order.successfulPaymentId === payment.id
+  );
+}
+
 function getStructuredRazorpayError(error: unknown): {
   statusCode: number;
   code: string;
@@ -585,11 +601,16 @@ export async function POST(request: NextRequest) {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
 
-      if (otherPaymentAttempts.some((attempt) => attempt.status === 'CAPTURED')) {
+      if (otherPaymentAttempts.some((attempt) =>
+        attempt.status === 'CAPTURED' && !isSuccessfullyCommittedPayment(attempt, userId),
+      )) {
         throw new PaymentRequestError('A previous checkout has already been paid.', 409);
       }
-      if (otherPaymentAttempts.length > 0) {
-        return { otherPaymentsToReconcile: otherPaymentAttempts };
+      const blockingOtherPaymentAttempts = otherPaymentAttempts.filter((attempt) =>
+        !isSuccessfullyCommittedPayment(attempt, userId),
+      );
+      if (blockingOtherPaymentAttempts.length > 0) {
+        return { otherPaymentsToReconcile: blockingOtherPaymentAttempts };
       }
 
       const unresolvedAttempts = previousAttempts.filter((attempt) =>
