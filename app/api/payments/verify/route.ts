@@ -288,6 +288,18 @@ export async function POST(request: NextRequest) {
         { status: 409, headers: { 'Cache-Control': 'no-store' } },
       );
     }
+    if (result.kind === 'recovery_pending') {
+      return NextResponse.json(
+        {
+          error: 'Payment captured, but the order requires refund or recovery review.',
+          orderId: result.orderId,
+          paymentId: result.paymentId,
+          status: 'captured',
+          fulfillmentStatus: result.fulfillmentStatus,
+        },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
     return NextResponse.json(
       { error: 'Payment captured, but fulfillment is pending. Please try again.' },
       { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } },

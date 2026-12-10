@@ -33,6 +33,12 @@ export type CapturedPaymentResult =
       paymentId: string;
       fulfillmentStatus: 'PENDING';
     }
+  | {
+      kind: 'recovery_pending';
+      orderId: string;
+      paymentId: string;
+      fulfillmentStatus: 'PENDING';
+    }
   | { kind: 'conflict' };
 
 export class ReconciliationConflictError extends Error {
@@ -74,10 +80,8 @@ async function persistStockUnavailable(
         id: input.paymentId,
         userId: input.userId,
         status: 'CAPTURED',
-        OR: [
-          { razorpayPaymentId: null },
-          { razorpayPaymentId: input.razorpayPaymentId },
-        ],
+        fulfillmentStatus: 'PENDING',
+        razorpayPaymentId: input.razorpayPaymentId,
       },
       data: {
         fulfillmentStatus: 'STOCK_UNAVAILABLE',
@@ -86,7 +90,29 @@ async function persistStockUnavailable(
         failureDescription: 'Captured payment requires refund review.',
       },
     });
-    if (paymentUpdate.count !== 1) throw new ReconciliationConflictError();
+    if (paymentUpdate.count !== 1) {
+      const current = await transaction.payment.findUnique({
+        where: { id: input.paymentId },
+        select: {
+          razorpayPaymentId: true,
+          fulfillmentStatus: true,
+          order: {
+            select: { successfulPaymentId: true },
+          },
+        },
+      });
+      if (
+        current?.razorpayPaymentId !== input.razorpayPaymentId ||
+        current.order.successfulPaymentId !== input.paymentId
+      ) {
+        throw new ReconciliationConflictError();
+      }
+      if (current.fulfillmentStatus === 'COMMITTED') return;
+      if (current.fulfillmentStatus !== 'STOCK_UNAVAILABLE') {
+        throw new ReconciliationConflictError();
+      }
+      return;
+    }
 
     const orderUpdate = await transaction.order.updateMany({
       where: {
@@ -97,6 +123,55 @@ async function persistStockUnavailable(
       data: { status: 'REFUND_PENDING' },
     });
     if (orderUpdate.count !== 1) throw new ReconciliationConflictError();
+  });
+}
+
+async function persistRecoveryPending(
+  input: CapturedPaymentInput,
+  orderId: string,
+) {
+  await prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
+    await lockUser(transaction, input.userId);
+    await lockPaymentAndOrder(transaction, input.paymentId, orderId);
+
+    const paymentUpdate = await transaction.payment.updateMany({
+      where: {
+        id: input.paymentId,
+        userId: input.userId,
+        status: 'CAPTURED',
+        fulfillmentStatus: 'PENDING',
+        razorpayPaymentId: input.razorpayPaymentId,
+      },
+      data: {
+        reconciliationStatus: 'PENDING',
+        failureCode: 'ORDER_NOT_ELIGIBLE_FOR_FULFILLMENT',
+        failureDescription: 'Captured payment requires refund or recovery review.',
+      },
+    });
+    if (paymentUpdate.count !== 1) {
+      const current = await transaction.payment.findUnique({
+        where: { id: input.paymentId },
+        select: {
+          razorpayPaymentId: true,
+          fulfillmentStatus: true,
+          order: {
+            select: { successfulPaymentId: true },
+          },
+        },
+      });
+      if (
+        current?.razorpayPaymentId !== input.razorpayPaymentId ||
+        current.order.successfulPaymentId !== input.paymentId
+      ) {
+        throw new ReconciliationConflictError();
+      }
+      if (
+        current.fulfillmentStatus !== 'COMMITTED' &&
+        current.fulfillmentStatus !== 'STOCK_UNAVAILABLE'
+      ) {
+        throw new ReconciliationConflictError();
+      }
+    }
   });
 }
 
@@ -142,11 +217,93 @@ export async function reconcileCapturedPayment(
     orderId = payment.order.id;
     await lockPaymentAndOrder(transaction, payment.id, orderId);
 
+    const current = await transaction.payment.findUnique({
+      where: { id: payment.id },
+      include: {
+        order: {
+          select: {
+            id: true,
+            userId: true,
+            successfulPaymentId: true,
+            status: true,
+          },
+        },
+      },
+    });
     if (
-      payment.order.successfulPaymentId !== null &&
-      payment.order.successfulPaymentId !== payment.id
+      !current ||
+      current.userId !== input.userId ||
+      current.order.userId !== input.userId ||
+      current.razorpayOrderId !== input.razorpayOrderId ||
+      current.amountPaise !== input.amountPaise ||
+      current.currency !== input.currency ||
+      (
+        current.razorpayPaymentId !== null &&
+        current.razorpayPaymentId !== input.razorpayPaymentId
+      )
     ) {
       throw new ReconciliationConflictError();
+    }
+
+    if (
+      current.order.successfulPaymentId !== null &&
+      current.order.successfulPaymentId !== current.id
+    ) {
+      throw new ReconciliationConflictError();
+    }
+
+    const orderIsEligible =
+      current.order.status === 'PENDING' ||
+      (
+        current.order.successfulPaymentId === current.id &&
+        current.order.status === 'PROCESSING' &&
+        current.fulfillmentStatus === 'COMMITTED'
+      );
+    if (!orderIsEligible) {
+      const capturedUpdate = await transaction.payment.updateMany({
+        where: {
+          id: current.id,
+          orderId,
+          userId: input.userId,
+          status: { not: 'CAPTURED' },
+          OR: [
+            { razorpayPaymentId: null },
+            { razorpayPaymentId: input.razorpayPaymentId },
+          ],
+        },
+        data: {
+          razorpayOrderId: input.razorpayOrderId,
+          razorpayPaymentId: input.razorpayPaymentId,
+          razorpaySignature: input.razorpaySignature,
+          signatureVerifiedAt: input.signatureVerifiedAt,
+          capturedAt: input.capturedAt,
+          status: 'CAPTURED',
+          reconciliationStatus: 'PENDING',
+          failureCode: 'ORDER_NOT_ELIGIBLE_FOR_FULFILLMENT',
+          failureDescription: 'Captured payment requires refund or recovery review.',
+        },
+      });
+      if (capturedUpdate.count !== 1) {
+        const capturedPayment = await transaction.payment.findUnique({
+          where: { id: current.id },
+          select: {
+            razorpayPaymentId: true,
+            status: true,
+            fulfillmentStatus: true,
+          },
+        });
+        if (
+          capturedPayment?.razorpayPaymentId !== input.razorpayPaymentId ||
+          capturedPayment.status !== 'CAPTURED'
+        ) {
+          throw new ReconciliationConflictError();
+        }
+      }
+
+      return {
+        kind: 'recovery_pending',
+        fulfillmentStatus: current.fulfillmentStatus,
+      };
     }
 
     const claim = await transaction.order.updateMany({
@@ -172,7 +329,7 @@ export async function reconcileCapturedPayment(
 
     const capturedUpdate = await transaction.payment.updateMany({
       where: {
-        id: payment.id,
+        id: current.id,
         orderId,
         userId: input.userId,
         OR: [
@@ -188,15 +345,15 @@ export async function reconcileCapturedPayment(
         capturedAt: input.capturedAt,
         status: 'CAPTURED',
         reconciliationStatus:
-          payment.fulfillmentStatus === 'COMMITTED'
+          current.fulfillmentStatus === 'COMMITTED'
             ? 'COMPLETED'
             : 'PENDING',
         failureCode:
-          payment.fulfillmentStatus === 'STOCK_UNAVAILABLE'
+          current.fulfillmentStatus === 'STOCK_UNAVAILABLE'
             ? 'STOCK_UNAVAILABLE'
             : null,
         failureDescription:
-          payment.fulfillmentStatus === 'STOCK_UNAVAILABLE'
+          current.fulfillmentStatus === 'STOCK_UNAVAILABLE'
             ? 'Captured payment requires refund review.'
             : null,
       },
@@ -206,11 +363,36 @@ export async function reconcileCapturedPayment(
     }
 
     return {
-      fulfillmentStatus: payment.fulfillmentStatus,
-      capturedPaymentId: payment.razorpayPaymentId,
-      orderStatus: payment.order.status,
+      kind: 'captured',
+      fulfillmentStatus: current.fulfillmentStatus,
     };
   });
+
+  if (captureResult.kind === 'recovery_pending') {
+    await persistRecoveryPending(input, orderId);
+    if (captureResult.fulfillmentStatus === 'COMMITTED') {
+      return {
+        kind: 'success',
+        orderId,
+        paymentId: input.paymentId,
+        fulfillmentStatus: 'COMMITTED',
+      };
+    }
+    if (captureResult.fulfillmentStatus === 'STOCK_UNAVAILABLE') {
+      return {
+        kind: 'stock_unavailable',
+        orderId,
+        paymentId: input.paymentId,
+        fulfillmentStatus: 'STOCK_UNAVAILABLE',
+      };
+    }
+    return {
+      kind: 'recovery_pending',
+      orderId,
+      paymentId: input.paymentId,
+      fulfillmentStatus: 'PENDING',
+    };
+  }
 
   const currentPayment = await prisma.payment.findUnique({
     where: { id: input.paymentId },
@@ -307,6 +489,9 @@ export async function reconcileCapturedPayment(
       if (payment.fulfillmentStatus === 'STOCK_UNAVAILABLE') {
         throw new ReconciliationConflictError();
       }
+      if (payment.order.status !== 'PENDING') {
+        throw new OrderNotEligibleError();
+      }
 
       const productIds = [...new Set(
         payment.snapshotItems.map((item) => item.productId),
@@ -352,13 +537,15 @@ export async function reconcileCapturedPayment(
           .map((item) => item.storeId)
           .filter((storeId): storeId is string => storeId !== null),
       )].sort();
-      await transaction.$queryRaw<Array<{ id: string }>>`
-        SELECT "id"
-        FROM "Store"
-        WHERE "id" IN (${Prisma.join(storeIds)})
-        ORDER BY "id"
-        FOR SHARE
-      `;
+      if (storeIds.length > 0) {
+        await transaction.$queryRaw<Array<{ id: string }>>`
+          SELECT "id"
+          FROM "Store"
+          WHERE "id" IN (${Prisma.join(storeIds)})
+          ORDER BY "id"
+          FOR SHARE
+        `;
+      }
 
       for (const snapshot of payment.snapshotItems) {
         const deduction = await transaction.product.updateMany({
@@ -429,6 +616,15 @@ export async function reconcileCapturedPayment(
         fulfillmentStatus: 'STOCK_UNAVAILABLE',
       };
     }
+    if (error instanceof OrderNotEligibleError) {
+      await persistRecoveryPending(input, orderId);
+      return {
+        kind: 'recovery_pending',
+        orderId,
+        paymentId: input.paymentId,
+        fulfillmentStatus: 'PENDING',
+      };
+    }
     if (error instanceof ReconciliationConflictError) throw error;
     console.error('Captured payment fulfillment failed transiently.', {
       paymentId: input.paymentId,
@@ -453,5 +649,11 @@ export async function reconcileCapturedPayment(
 class StockUnavailableError extends Error {
   constructor() {
     super('A product in the captured payment snapshot is unavailable.');
+  }
+}
+
+class OrderNotEligibleError extends Error {
+  constructor() {
+    super('The order is not eligible for captured payment fulfillment.');
   }
 }
