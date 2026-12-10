@@ -58,8 +58,8 @@ export const authOptions: NextAuthOptions = {
     async jwt({ token, user, trigger }) {
       if (user) {
         token.id = user.id
-        token.username = (user as any).username
-        token.role = (user as any).role
+        token.username = user.username
+        token.role = user.role
       }
       else if (trigger === "update" && token.id) {
         const dbUser = await prisma.user.findUnique({
@@ -81,9 +81,9 @@ export const authOptions: NextAuthOptions = {
     },
     async session({ session, token }) {
       if (session.user) {
-        (session.user as any).id = token.id;
-        (session.user as any).username = token.username;
-        (session.user as any).role = token.role
+        session.user.id = token.id ?? session.user.id
+        session.user.username = token.username
+        session.user.role = token.role ?? 'USER'
       }
       return session
     }

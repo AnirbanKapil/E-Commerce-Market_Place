@@ -4,6 +4,20 @@ import prisma from '@/lib/prisma'
 import bcrypt from 'bcryptjs'
 import type { Prisma } from '@/app/generated/prisma/client'
 
+type ResolverContext = {
+  session?: { user?: { email?: string | null } }
+  user?: { id?: string; role?: 'USER' | 'ADMIN' | 'SELLER' }
+  prisma?: typeof prisma
+}
+
+type RegisterArgs = {
+  email: string
+  username: string
+  name: string
+  password: string
+  role?: 'USER' | 'SELLER'
+  storeName?: string | null
+}
 
 export const userTypeDefs = gql`
   type User {
@@ -48,20 +62,21 @@ export const userTypeDefs = gql`
 export const userResolvers = {
   Query: {
     users: async () => await prisma.user.findMany(),
-    me: async (_: any, __: any, context: any) => {
+    me: async (_: unknown, __: unknown, context: ResolverContext) => {
       if (!context.session?.user) throw new Error("Not authenticated")
-      return await prisma.user.findUnique({ where: { email: context.session.user.email } })
+      return await prisma.user.findUnique({ where: { email: context.session.user.email ?? undefined } })
     },
-    myStore: async (_: any, __: any, context: any) => {
+    myStore: async (_: unknown, __: unknown, context: ResolverContext) => {
       if (!context.user?.id) throw new Error('Not authenticated')
       return prisma.store.findUnique({ where: { userId: context.user.id } })
     },
-    store: async (_: any, { id }: { id: string }) => prisma.store.findUnique({ where: { id } }),
+    store: async (_: unknown, { id }: { id: string }) => prisma.store.findUnique({ where: { id } }),
     stores: async () => prisma.store.findMany({ orderBy: { createdAt: 'desc' } }),
   },
   Mutation: {
-    register: async (_: any, { email, username, name, password, role = 'USER', storeName }: any) => {
-      if (role === 'SELLER' && !storeName?.trim()) {
+    register: async (_: unknown, { email, username, name, password, role = 'USER', storeName }: RegisterArgs) => {
+      const cleanStoreName = storeName?.trim()
+      if (role === 'SELLER' && !cleanStoreName) {
         throw new Error('Store name is required for seller accounts')
       }
       const existingUser = await prisma.user.findFirst({
@@ -77,11 +92,13 @@ export const userResolvers = {
           name,
           password: hashedPassword,
           role,
-          ...(role === 'SELLER' ? { store: { create: { name: storeName.trim() } } } : {}),
+          ...(role === 'SELLER' && cleanStoreName
+            ? { store: { create: { name: cleanStoreName } } }
+            : {}),
         },
       })
     },
-    updateStore: async (_: any, { name }: { name: string }, context: any) => {
+    updateStore: async (_: unknown, { name }: { name: string }, context: ResolverContext) => {
       if (!context.user?.id || context.user.role !== 'SELLER') {
         throw new Error('Only sellers can update their store')
       }
@@ -125,7 +142,7 @@ export const userResolvers = {
   },
   Store: {
     owner: (store: { userId: string }) => prisma.user.findUnique({ where: { id: store.userId } }),
-    products: async (store: { id: string }, _args: unknown, context: any) => {
+    products: async (store: { id: string }, _args: unknown, context: ResolverContext) => {
       const isOwner = context.user?.id && context.user.id === (await prisma.store.findUnique({
         where: { id: store.id }, select: { userId: true },
       }))?.userId

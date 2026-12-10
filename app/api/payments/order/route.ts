@@ -743,25 +743,27 @@ export async function POST(request: NextRequest) {
       return { paymentToCreate: payment };
     });
 
-    if ('existingPayment' in result) {
-      if (!result.existingPayment.razorpayOrderId) {
+    const existingPayment = 'existingPayment' in result ? result.existingPayment : undefined;
+    if (existingPayment) {
+      if (!existingPayment.razorpayOrderId) {
         return NextResponse.json(
           { error: 'Payment order is being reconciled. Please try again later.' },
           { status: 503 },
         );
       }
       return responseForPayment({
-        id: result.existingPayment.id,
-        razorpayOrderId: result.existingPayment.razorpayOrderId,
-        amountPaise: result.existingPayment.amountPaise,
-        currency: result.existingPayment.currency,
+        id: existingPayment.id,
+        razorpayOrderId: existingPayment.razorpayOrderId,
+        amountPaise: existingPayment.amountPaise,
+        currency: existingPayment.currency,
       });
     }
 
-    if ('paymentsToReconcile' in result) {
-      let reconciledPayment: (typeof result.paymentsToReconcile)[number] | undefined;
-      let canReturnPayment = result.paymentsToReconcile.length === 1;
-      for (const payment of result.paymentsToReconcile) {
+    const paymentsToReconcile = 'paymentsToReconcile' in result ? result.paymentsToReconcile : undefined;
+    if (paymentsToReconcile) {
+      let reconciledPayment: (typeof paymentsToReconcile)[number] | undefined;
+      let canReturnPayment = paymentsToReconcile.length === 1;
+      for (const payment of paymentsToReconcile) {
         if (payment.order.userId !== userId) {
           await markPaymentForReconciliation(
             payment.id,
@@ -794,9 +796,10 @@ export async function POST(request: NextRequest) {
       );
     }
 
-    if ('otherPaymentsToReconcile' in result) {
+    const otherPaymentsToReconcile = 'otherPaymentsToReconcile' in result ? result.otherPaymentsToReconcile : undefined;
+    if (otherPaymentsToReconcile) {
       let reconciliationPending = false;
-      for (const payment of result.otherPaymentsToReconcile) {
+      for (const payment of otherPaymentsToReconcile) {
         if (payment.order.userId !== userId) {
           await markPaymentForReconciliation(
             payment.id,

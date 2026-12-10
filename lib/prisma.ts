@@ -3,10 +3,8 @@
 import { PrismaClient as BasePrismaClient } from "../app/generated/prisma/client"; 
 import { PrismaPg } from "@prisma/adapter-pg"; 
 
-const PrismaClientConstructor = BasePrismaClient as unknown as new (options?: any) => typeof BasePrismaClient;
-
 const globalForPrisma = global as unknown as {
-  prisma: any; 
+  prisma?: BasePrismaClient;
 }; 
 
 const adapter = new PrismaPg({
@@ -16,7 +14,7 @@ const adapter = new PrismaPg({
 
 const prisma =
   globalForPrisma.prisma ||
-  new (BasePrismaClient as any)({
+  new BasePrismaClient({
     adapter, 
   }); 
 
