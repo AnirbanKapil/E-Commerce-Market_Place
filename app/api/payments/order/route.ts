@@ -564,6 +564,16 @@ export async function POST(request: NextRequest) {
         );
       }
 
+      if (
+        previousAttemptForKey &&
+        isSuccessfullyCommittedPayment(previousAttemptForKey, userId)
+      ) {
+        throw new PaymentRequestError(
+          'This Idempotency-Key has already completed checkout.',
+          409,
+        );
+      }
+
       const previousAttempts = await tx.payment.findMany({
         where: {
           userId,
@@ -577,7 +587,10 @@ export async function POST(request: NextRequest) {
         orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
 
-      if (previousAttempts.some((attempt) => attempt.status === 'CAPTURED')) {
+      if (previousAttempts.some((attempt) =>
+        attempt.status === 'CAPTURED' &&
+        !isSuccessfullyCommittedPayment(attempt, userId),
+      )) {
         throw new PaymentRequestError('This checkout has already been paid.', 409);
       }
 
@@ -614,6 +627,7 @@ export async function POST(request: NextRequest) {
       }
 
       const unresolvedAttempts = previousAttempts.filter((attempt) =>
+        !isSuccessfullyCommittedPayment(attempt, userId) &&
         !isDefinitivelyRejectedWithoutOrder(attempt),
       );
 
@@ -665,6 +679,7 @@ export async function POST(request: NextRequest) {
       }
 
       const reusableOrderAttempt = [...previousAttempts].reverse().find((attempt) =>
+        !isSuccessfullyCommittedPayment(attempt, userId) &&
         attempt.order.userId === userId &&
         attempt.order.status === 'PENDING' &&
         !attempt.order.successfulPaymentId,
