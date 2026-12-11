@@ -108,7 +108,7 @@ function responseForPayment(payment: {
 
 function isSameOriginRequest(request: NextRequest): boolean {
   const origin = request.headers.get('origin');
-  if (!origin) return true;
+  if (!origin) return false;
 
   try {
     return new URL(origin).origin === new URL(request.url).origin;
