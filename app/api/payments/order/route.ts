@@ -588,6 +588,15 @@ export async function POST(request: NextRequest) {
       });
 
       if (previousAttempts.some((attempt) =>
+        isSuccessfullyCommittedPayment(attempt, userId),
+      )) {
+        throw new PaymentRequestError(
+          'This cart has already been paid. Start a new checkout only after changing the cart.',
+          409,
+        );
+      }
+
+      if (previousAttempts.some((attempt) =>
         attempt.status === 'CAPTURED' &&
         !isSuccessfullyCommittedPayment(attempt, userId),
       )) {

@@ -301,7 +301,7 @@ export async function POST(request: NextRequest) {
       );
     }
     return NextResponse.json(
-      { error: 'Payment captured, but fulfillment is pending. Please try again.' },
+      { error: 'Payment was captured, but order fulfillment is still pending. Retry verification for this same payment. Do not start a new payment.' },
       { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '30' } },
     );
   } catch (error) {
