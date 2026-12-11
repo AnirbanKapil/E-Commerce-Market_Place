@@ -525,7 +525,6 @@ export async function reconcileCapturedPayment(
           !product ||
           !product.isActive ||
           product.stock < snapshot.quantity ||
-          !snapshot.storeId ||
           product.storeId !== snapshot.storeId
         ) {
           throw new StockUnavailableError();

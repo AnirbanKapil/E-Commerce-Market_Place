@@ -291,7 +291,7 @@ export async function POST(request: NextRequest) {
     if (result.kind === 'recovery_pending') {
       return NextResponse.json(
         {
-          error: 'Payment captured, but the order requires refund or recovery review.',
+          error: 'Razorpay captured this payment, but the order requires recovery or refund review. No refund has been confirmed.',
           orderId: result.orderId,
           paymentId: result.paymentId,
           status: 'captured',
