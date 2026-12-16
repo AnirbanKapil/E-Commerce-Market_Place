@@ -94,20 +94,31 @@ function configureCartTransaction(cartItems: ReturnType<typeof createCartItem>[]
       findMany: vi.fn()
         .mockResolvedValueOnce(cartItems.map(({ productId }) => ({ productId })))
         .mockResolvedValueOnce(cartItems),
+      delete: vi.fn(),
+      deleteMany: vi.fn(),
     },
     product: {
       findMany: vi.fn().mockResolvedValue(cartItems.map(({ product }) => ({
         storeId: product.storeId,
       }))),
+      update: vi.fn(),
     },
     payment: {
-      findFirst: vi.fn(),
-      findMany: vi.fn(),
+      findFirst: vi.fn().mockResolvedValue(null),
+      findMany: vi.fn().mockResolvedValue([]),
       create: vi.fn(),
     },
     order: {
       findUnique: vi.fn(),
       create: vi.fn(),
+    },
+    orderItem: {
+      create: vi.fn(),
+      createMany: vi.fn(),
+    },
+    orderFulfillment: {
+      create: vi.fn(),
+      createMany: vi.fn(),
     },
   };
 
@@ -208,5 +219,115 @@ describe("payment order POST request validation", () => {
 
   it("returns 422 when a cart contains a negative product price", async () => {
     await expectCartValidationFailure([createCartItem({ price: "-1.00" })], 422);
+  });
+
+  it("creates a Razorpay payment order for the validated cart without changing stock or cart contents", async () => {
+    const paymentId = "payment_test_123";
+    const applicationOrderId = "app_order_test_123";
+    const razorpayOrderId = "razorpay_order_test_456";
+    const transaction = configureCartTransaction([
+      createCartItem({ quantity: 2, price: "1500.00", stock: 5 }),
+    ]);
+
+    transaction.order.create.mockResolvedValue({ id: applicationOrderId });
+    transaction.payment.create.mockResolvedValue({
+      id: paymentId,
+      orderId: applicationOrderId,
+      amountPaise: 300000n,
+      currency: "INR",
+      status: "CREATING",
+      createdAt: new Date("2026-01-01T00:00:00.000Z"),
+      razorpayOrderId: null,
+      failureCode: null,
+      reconciliationStatus: "NOT_REQUIRED",
+      order: {
+        userId: "user_test_123",
+        status: "PENDING",
+        successfulPaymentId: null,
+      },
+    });
+    mocks.prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+    mocks.prisma.payment.findUnique.mockResolvedValue({
+      status: "CREATED",
+      order: { status: "PENDING", successfulPaymentId: null },
+    });
+    mocks.razorpay.orders.create.mockResolvedValue({
+      id: razorpayOrderId,
+      receipt: paymentId,
+      amount: 300000,
+      currency: "INR",
+      notes: {
+        paymentId,
+        applicationOrderId,
+      },
+      amount_paid: 0,
+      amount_due: 300000,
+      status: "created",
+      attempts: 0,
+    });
+
+    const response = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    expect(response.status).toBe(200);
+    await expect(response.json()).resolves.toEqual({
+      razorpayOrderId,
+      amountPaise: 300000,
+      currency: "INR",
+      keyId: "rzp_test_mock",
+      paymentId,
+    });
+
+    expect(transaction.order.create).toHaveBeenCalledOnce();
+    const orderCreateData = transaction.order.create.mock.calls[0][0].data;
+    expect(orderCreateData.userId).toBe("user_test_123");
+    expect(orderCreateData.totalAmount.toString()).toBe("3000");
+    expect(orderCreateData.status).toBe("PENDING");
+    expect(orderCreateData).not.toHaveProperty("items");
+    expect(orderCreateData).not.toHaveProperty("fulfillments");
+
+    expect(transaction.payment.create).toHaveBeenCalledOnce();
+    const paymentCreateData = transaction.payment.create.mock.calls[0][0].data;
+    expect(paymentCreateData.orderId).toBe(applicationOrderId);
+    expect(paymentCreateData.userId).toBe("user_test_123");
+    expect(paymentCreateData.amountPaise).toBe(300000n);
+    expect(paymentCreateData.snapshotItems.create).toEqual([
+      expect.objectContaining({
+        productId: "product_test_123",
+        productName: "Test product",
+        quantity: 2,
+        storeId: null,
+        storeName: null,
+      }),
+    ]);
+    expect(paymentCreateData.snapshotItems.create[0].unitPrice.toString()).toBe("1500");
+
+    expect(mocks.razorpay.orders.create).toHaveBeenCalledWith({
+      amount: 300000,
+      currency: "INR",
+      receipt: paymentId,
+      notes: {
+        paymentId,
+        applicationOrderId,
+      },
+    });
+    expect(mocks.prisma.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ razorpayOrderId }),
+      }),
+    );
+
+    expect(transaction.product.update).not.toHaveBeenCalled();
+    expect(transaction.$queryRaw.mock.calls.every(([query]) =>
+      query.join("").trimStart().startsWith("SELECT"),
+    )).toBe(true);
+    expect(transaction.orderItem.create).not.toHaveBeenCalled();
+    expect(transaction.orderItem.createMany).not.toHaveBeenCalled();
+    expect(transaction.orderFulfillment.create).not.toHaveBeenCalled();
+    expect(transaction.orderFulfillment.createMany).not.toHaveBeenCalled();
+    expect(transaction.cartItem.delete).not.toHaveBeenCalled();
+    expect(transaction.cartItem.deleteMany).not.toHaveBeenCalled();
   });
 });
