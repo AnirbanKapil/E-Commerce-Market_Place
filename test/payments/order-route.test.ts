@@ -68,13 +68,14 @@ async function expectRejectedRequest(request: NextRequest, status: number) {
 }
 
 function createCartItem(overrides: {
+  productId?: string;
   quantity?: number;
   isActive?: boolean;
   stock?: number;
   price?: string;
 } = {}) {
   return {
-    productId: "product_test_123",
+    productId: overrides.productId ?? "product_test_123",
     quantity: overrides.quantity ?? 1,
     product: {
       name: "Test product",
@@ -124,6 +125,97 @@ function configureCartTransaction(cartItems: ReturnType<typeof createCartItem>[]
 
   mocks.prisma.$transaction.mockImplementation(async (callback) => callback(transaction));
   return transaction;
+}
+
+type SuccessfulAttemptIds = {
+  paymentId: string;
+  applicationOrderId: string;
+  razorpayOrderId: string;
+};
+
+function configureSuccessfulPaymentCreation(
+  cartItems: ReturnType<typeof createCartItem>[],
+  ids: SuccessfulAttemptIds,
+) {
+  const transaction = configureCartTransaction(cartItems);
+
+  transaction.order.create.mockResolvedValue({ id: ids.applicationOrderId });
+  transaction.payment.create.mockResolvedValue({
+    id: ids.paymentId,
+    orderId: ids.applicationOrderId,
+    amountPaise: 300000n,
+    currency: "INR",
+    status: "CREATING",
+    createdAt: new Date(),
+    razorpayOrderId: null,
+    failureCode: null,
+    reconciliationStatus: "NOT_REQUIRED",
+    order: {
+      userId: "user_test_123",
+      status: "PENDING",
+      successfulPaymentId: null,
+    },
+  });
+  mocks.prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+  mocks.prisma.payment.findUnique.mockResolvedValue({
+    status: "CREATED",
+    order: { status: "PENDING", successfulPaymentId: null },
+  });
+  mocks.razorpay.orders.create.mockResolvedValue({
+    id: ids.razorpayOrderId,
+    receipt: ids.paymentId,
+    amount: 300000,
+    currency: "INR",
+    notes: {
+      paymentId: ids.paymentId,
+      applicationOrderId: ids.applicationOrderId,
+    },
+    amount_paid: 0,
+    amount_due: 300000,
+    status: "created",
+    attempts: 0,
+  });
+
+  return transaction;
+}
+
+function createExistingPaymentAttempt(
+  transaction: ReturnType<typeof configureCartTransaction>,
+  ids: SuccessfulAttemptIds,
+) {
+  return {
+    id: ids.paymentId,
+    attemptKey: transaction.payment.create.mock.calls[0][0].data.attemptKey,
+    orderId: ids.applicationOrderId,
+    userId: "user_test_123",
+    amountPaise: 300000n,
+    currency: "INR",
+    status: "CREATED",
+    fulfillmentStatus: "PENDING",
+    createdAt: new Date(),
+    razorpayOrderId: ids.razorpayOrderId,
+    failureCode: null,
+    reconciliationStatus: "NOT_REQUIRED",
+    order: {
+      userId: "user_test_123",
+      status: "PENDING",
+      successfulPaymentId: null,
+    },
+  };
+}
+
+async function expectExistingPaymentResponse(
+  response: Response,
+  ids: SuccessfulAttemptIds,
+) {
+  expect(response.status).toBe(200);
+  await expect(response.json()).resolves.toEqual({
+    razorpayOrderId: ids.razorpayOrderId,
+    amountPaise: 300000,
+    currency: "INR",
+    keyId: "rzp_test_mock",
+    paymentId: ids.paymentId,
+  });
 }
 
 async function expectCartValidationFailure(
@@ -222,49 +314,14 @@ describe("payment order POST request validation", () => {
   });
 
   it("creates a Razorpay payment order for the validated cart without changing stock or cart contents", async () => {
-    const paymentId = "payment_test_123";
-    const applicationOrderId = "app_order_test_123";
-    const razorpayOrderId = "razorpay_order_test_456";
-    const transaction = configureCartTransaction([
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const transaction = configureSuccessfulPaymentCreation([
       createCartItem({ quantity: 2, price: "1500.00", stock: 5 }),
-    ]);
-
-    transaction.order.create.mockResolvedValue({ id: applicationOrderId });
-    transaction.payment.create.mockResolvedValue({
-      id: paymentId,
-      orderId: applicationOrderId,
-      amountPaise: 300000n,
-      currency: "INR",
-      status: "CREATING",
-      createdAt: new Date("2026-01-01T00:00:00.000Z"),
-      razorpayOrderId: null,
-      failureCode: null,
-      reconciliationStatus: "NOT_REQUIRED",
-      order: {
-        userId: "user_test_123",
-        status: "PENDING",
-        successfulPaymentId: null,
-      },
-    });
-    mocks.prisma.payment.updateMany.mockResolvedValue({ count: 1 });
-    mocks.prisma.payment.findUnique.mockResolvedValue({
-      status: "CREATED",
-      order: { status: "PENDING", successfulPaymentId: null },
-    });
-    mocks.razorpay.orders.create.mockResolvedValue({
-      id: razorpayOrderId,
-      receipt: paymentId,
-      amount: 300000,
-      currency: "INR",
-      notes: {
-        paymentId,
-        applicationOrderId,
-      },
-      amount_paid: 0,
-      amount_due: 300000,
-      status: "created",
-      attempts: 0,
-    });
+    ], ids);
 
     const response = await POST(createRequest({
       origin: sameOrigin,
@@ -273,11 +330,11 @@ describe("payment order POST request validation", () => {
 
     expect(response.status).toBe(200);
     await expect(response.json()).resolves.toEqual({
-      razorpayOrderId,
+      razorpayOrderId: ids.razorpayOrderId,
       amountPaise: 300000,
       currency: "INR",
       keyId: "rzp_test_mock",
-      paymentId,
+      paymentId: ids.paymentId,
     });
 
     expect(transaction.order.create).toHaveBeenCalledOnce();
@@ -290,7 +347,7 @@ describe("payment order POST request validation", () => {
 
     expect(transaction.payment.create).toHaveBeenCalledOnce();
     const paymentCreateData = transaction.payment.create.mock.calls[0][0].data;
-    expect(paymentCreateData.orderId).toBe(applicationOrderId);
+    expect(paymentCreateData.orderId).toBe(ids.applicationOrderId);
     expect(paymentCreateData.userId).toBe("user_test_123");
     expect(paymentCreateData.amountPaise).toBe(300000n);
     expect(paymentCreateData.snapshotItems.create).toEqual([
@@ -307,15 +364,15 @@ describe("payment order POST request validation", () => {
     expect(mocks.razorpay.orders.create).toHaveBeenCalledWith({
       amount: 300000,
       currency: "INR",
-      receipt: paymentId,
+      receipt: ids.paymentId,
       notes: {
-        paymentId,
-        applicationOrderId,
+        paymentId: ids.paymentId,
+        applicationOrderId: ids.applicationOrderId,
       },
     });
     expect(mocks.prisma.payment.updateMany).toHaveBeenCalledWith(
       expect.objectContaining({
-        data: expect.objectContaining({ razorpayOrderId }),
+        data: expect.objectContaining({ razorpayOrderId: ids.razorpayOrderId }),
       }),
     );
 
@@ -329,5 +386,112 @@ describe("payment order POST request validation", () => {
     expect(transaction.orderFulfillment.createMany).not.toHaveBeenCalled();
     expect(transaction.cartItem.delete).not.toHaveBeenCalled();
     expect(transaction.cartItem.deleteMany).not.toHaveBeenCalled();
+  });
+
+  it("reuses the existing payment and Razorpay order for the same key and cart", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const cartItems = [createCartItem({ quantity: 2, price: "1500.00", stock: 5 })];
+    const firstTransaction = configureSuccessfulPaymentCreation(cartItems, ids);
+    const firstResponse = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+    await expectExistingPaymentResponse(firstResponse, ids);
+
+    const existingPayment = createExistingPaymentAttempt(firstTransaction, ids);
+    const secondTransaction = configureCartTransaction(cartItems);
+    secondTransaction.payment.findFirst.mockResolvedValue(existingPayment);
+    secondTransaction.payment.findMany
+      .mockResolvedValueOnce([existingPayment])
+      .mockResolvedValueOnce([]);
+
+    const secondResponse = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    await expectExistingPaymentResponse(secondResponse, ids);
+    expect(firstTransaction.order.create).toHaveBeenCalledOnce();
+    expect(firstTransaction.payment.create).toHaveBeenCalledOnce();
+    expect(secondTransaction.order.create).not.toHaveBeenCalled();
+    expect(secondTransaction.payment.create).not.toHaveBeenCalled();
+    expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
+  });
+
+  it("returns 409 when an Idempotency-Key belongs to a different cart", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const firstCart = [createCartItem({ quantity: 2, price: "1500.00", stock: 5 })];
+    const firstTransaction = configureSuccessfulPaymentCreation(firstCart, ids);
+    const firstResponse = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+    await expectExistingPaymentResponse(firstResponse, ids);
+
+    const differentCart = [createCartItem({
+      productId: "another_product_test_456",
+      quantity: 2,
+      price: "1500.00",
+      stock: 5,
+    })];
+    const secondTransaction = configureCartTransaction(differentCart);
+    secondTransaction.payment.findFirst.mockResolvedValue(
+      createExistingPaymentAttempt(firstTransaction, ids),
+    );
+
+    const response = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "This Idempotency-Key was already used for a different cart.",
+    });
+    expect(secondTransaction.order.create).not.toHaveBeenCalled();
+    expect(secondTransaction.payment.create).not.toHaveBeenCalled();
+    expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
+  });
+
+  it("reuses a recent unresolved attempt for the same cart when the Idempotency-Key differs", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const cartItems = [createCartItem({ quantity: 2, price: "1500.00", stock: 5 })];
+    const firstTransaction = configureSuccessfulPaymentCreation(cartItems, ids);
+    const firstResponse = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+    await expectExistingPaymentResponse(firstResponse, ids);
+
+    const existingPayment = createExistingPaymentAttempt(firstTransaction, ids);
+    const secondTransaction = configureCartTransaction(cartItems);
+    secondTransaction.payment.findMany
+      .mockResolvedValueOnce([existingPayment])
+      .mockResolvedValueOnce([]);
+
+    const secondResponse = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: "another-checkout-request-456",
+    }));
+
+    await expectExistingPaymentResponse(secondResponse, ids);
+    expect(secondTransaction.payment.findFirst).toHaveBeenCalledOnce();
+    expect(firstTransaction.order.create).toHaveBeenCalledOnce();
+    expect(firstTransaction.payment.create).toHaveBeenCalledOnce();
+    expect(secondTransaction.order.create).not.toHaveBeenCalled();
+    expect(secondTransaction.payment.create).not.toHaveBeenCalled();
+    expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
   });
 });
