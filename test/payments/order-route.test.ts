@@ -1,4 +1,5 @@
 import { NextRequest } from "next/server";
+import { Prisma } from "@/app/generated/prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 
 const mocks = vi.hoisted(() => ({
@@ -66,6 +67,71 @@ async function expectRejectedRequest(request: NextRequest, status: number) {
   return response;
 }
 
+function createCartItem(overrides: {
+  quantity?: number;
+  isActive?: boolean;
+  stock?: number;
+  price?: string;
+} = {}) {
+  return {
+    productId: "product_test_123",
+    quantity: overrides.quantity ?? 1,
+    product: {
+      name: "Test product",
+      isActive: overrides.isActive ?? true,
+      stock: overrides.stock ?? 5,
+      price: new Prisma.Decimal(overrides.price ?? "12.50"),
+      storeId: null,
+      store: null,
+    },
+  };
+}
+
+function configureCartTransaction(cartItems: ReturnType<typeof createCartItem>[]) {
+  const transaction = {
+    $queryRaw: vi.fn().mockResolvedValue([{ id: "user_test_123" }]),
+    cartItem: {
+      findMany: vi.fn()
+        .mockResolvedValueOnce(cartItems.map(({ productId }) => ({ productId })))
+        .mockResolvedValueOnce(cartItems),
+    },
+    product: {
+      findMany: vi.fn().mockResolvedValue(cartItems.map(({ product }) => ({
+        storeId: product.storeId,
+      }))),
+    },
+    payment: {
+      findFirst: vi.fn(),
+      findMany: vi.fn(),
+      create: vi.fn(),
+    },
+    order: {
+      findUnique: vi.fn(),
+      create: vi.fn(),
+    },
+  };
+
+  mocks.prisma.$transaction.mockImplementation(async (callback) => callback(transaction));
+  return transaction;
+}
+
+async function expectCartValidationFailure(
+  cartItems: ReturnType<typeof createCartItem>[],
+  status: number,
+) {
+  const transaction = configureCartTransaction(cartItems);
+  const response = await POST(createRequest({
+    origin: sameOrigin,
+    idempotencyKey: validIdempotencyKey,
+  }));
+
+  expect(response.status).toBe(status);
+  expect(mocks.prisma.$transaction).toHaveBeenCalledOnce();
+  expect(transaction.payment.create).not.toHaveBeenCalled();
+  expect(transaction.order.create).not.toHaveBeenCalled();
+  expect(mocks.razorpay.orders.create).not.toHaveBeenCalled();
+}
+
 describe("payment order POST request validation", () => {
   beforeEach(() => {
     vi.resetAllMocks();
@@ -122,5 +188,25 @@ describe("payment order POST request validation", () => {
       origin: sameOrigin,
       idempotencyKey,
     }), 400);
+  });
+
+  it("returns 400 when the authenticated customer's cart is empty", async () => {
+    await expectCartValidationFailure([], 400);
+  });
+
+  it("returns 422 when a cart item has an invalid quantity", async () => {
+    await expectCartValidationFailure([createCartItem({ quantity: 0 })], 422);
+  });
+
+  it("returns 409 when a cart contains an inactive product", async () => {
+    await expectCartValidationFailure([createCartItem({ isActive: false })], 409);
+  });
+
+  it("returns 409 when a cart item exceeds the product's available stock", async () => {
+    await expectCartValidationFailure([createCartItem({ quantity: 3, stock: 2 })], 409);
+  });
+
+  it("returns 422 when a cart contains a negative product price", async () => {
+    await expectCartValidationFailure([createCartItem({ price: "-1.00" })], 422);
   });
 });
