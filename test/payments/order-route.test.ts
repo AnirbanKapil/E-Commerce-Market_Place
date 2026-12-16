@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { NextRequest } from "next/server";
 import { Prisma } from "@/app/generated/prisma/client";
 import { beforeEach, describe, expect, it, vi } from "vitest";
@@ -179,13 +180,21 @@ function configureSuccessfulPaymentCreation(
   return transaction;
 }
 
-function createExistingPaymentAttempt(
+function getPersistedAttemptKey(
   transaction: ReturnType<typeof configureCartTransaction>,
+): string {
+  const attemptKey: string = transaction.payment.create.mock.calls[0][0].data.attemptKey;
+  expect(attemptKey).toMatch(/^checkout:v1:[a-f0-9]{64}:[a-f0-9]{64}$/);
+  return attemptKey;
+}
+
+function createExistingPaymentAttempt(
+  attemptKey: string,
   ids: SuccessfulAttemptIds,
 ) {
   return {
     id: ids.paymentId,
-    attemptKey: transaction.payment.create.mock.calls[0][0].data.attemptKey,
+    attemptKey,
     orderId: ids.applicationOrderId,
     userId: "user_test_123",
     amountPaise: 300000n,
@@ -202,6 +211,16 @@ function createExistingPaymentAttempt(
       successfulPaymentId: null,
     },
   };
+}
+
+function getAttemptPrefix(attemptKey: string): string {
+  return attemptKey.slice(0, attemptKey.lastIndexOf(":") + 1);
+}
+
+function getIdempotencyDigest(idempotencyKey: string): string {
+  return createHash("sha256")
+    .update(`user_test_123\0${idempotencyKey}`)
+    .digest("hex");
 }
 
 async function expectExistingPaymentResponse(
@@ -402,7 +421,10 @@ describe("payment order POST request validation", () => {
     }));
     await expectExistingPaymentResponse(firstResponse, ids);
 
-    const existingPayment = createExistingPaymentAttempt(firstTransaction, ids);
+    const persistedAttemptKey = getPersistedAttemptKey(firstTransaction);
+    expect(persistedAttemptKey.endsWith(`:${getIdempotencyDigest(validIdempotencyKey)}`)).toBe(true);
+    const existingPayment = createExistingPaymentAttempt(persistedAttemptKey, ids);
+    expect(existingPayment.attemptKey).toBe(persistedAttemptKey);
     const secondTransaction = configureCartTransaction(cartItems);
     secondTransaction.payment.findFirst.mockResolvedValue(existingPayment);
     secondTransaction.payment.findMany
@@ -415,6 +437,22 @@ describe("payment order POST request validation", () => {
     }));
 
     await expectExistingPaymentResponse(secondResponse, ids);
+    expect(secondTransaction.payment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "user_test_123",
+          attemptKey: { endsWith: `:${getIdempotencyDigest(validIdempotencyKey)}` },
+        },
+      }),
+    );
+    expect(secondTransaction.payment.findMany.mock.calls[0][0].where).toMatchObject({
+      userId: "user_test_123",
+      attemptKey: { startsWith: getAttemptPrefix(persistedAttemptKey) },
+    });
+    await expect(secondTransaction.payment.findFirst.mock.results[0].value)
+      .resolves.toBe(existingPayment);
+    await expect(secondTransaction.payment.findMany.mock.results[0].value)
+      .resolves.toEqual([existingPayment]);
     expect(firstTransaction.order.create).toHaveBeenCalledOnce();
     expect(firstTransaction.payment.create).toHaveBeenCalledOnce();
     expect(secondTransaction.order.create).not.toHaveBeenCalled();
@@ -435,6 +473,8 @@ describe("payment order POST request validation", () => {
       idempotencyKey: validIdempotencyKey,
     }));
     await expectExistingPaymentResponse(firstResponse, ids);
+    const persistedAttemptKey = getPersistedAttemptKey(firstTransaction);
+    const existingPayment = createExistingPaymentAttempt(persistedAttemptKey, ids);
 
     const differentCart = [createCartItem({
       productId: "another_product_test_456",
@@ -443,9 +483,7 @@ describe("payment order POST request validation", () => {
       stock: 5,
     })];
     const secondTransaction = configureCartTransaction(differentCart);
-    secondTransaction.payment.findFirst.mockResolvedValue(
-      createExistingPaymentAttempt(firstTransaction, ids),
-    );
+    secondTransaction.payment.findFirst.mockResolvedValue(existingPayment);
 
     const response = await POST(createRequest({
       origin: sameOrigin,
@@ -456,6 +494,17 @@ describe("payment order POST request validation", () => {
     await expect(response.json()).resolves.toEqual({
       error: "This Idempotency-Key was already used for a different cart.",
     });
+    expect(secondTransaction.payment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "user_test_123",
+          attemptKey: { endsWith: `:${getIdempotencyDigest(validIdempotencyKey)}` },
+        },
+      }),
+    );
+    await expect(secondTransaction.payment.findFirst.mock.results[0].value)
+      .resolves.toBe(existingPayment);
+    expect(secondTransaction.payment.findMany).not.toHaveBeenCalled();
     expect(secondTransaction.order.create).not.toHaveBeenCalled();
     expect(secondTransaction.payment.create).not.toHaveBeenCalled();
     expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
@@ -475,7 +524,9 @@ describe("payment order POST request validation", () => {
     }));
     await expectExistingPaymentResponse(firstResponse, ids);
 
-    const existingPayment = createExistingPaymentAttempt(firstTransaction, ids);
+    const persistedAttemptKey = getPersistedAttemptKey(firstTransaction);
+    const existingPayment = createExistingPaymentAttempt(persistedAttemptKey, ids);
+    const retryKey = "another-checkout-request-456";
     const secondTransaction = configureCartTransaction(cartItems);
     secondTransaction.payment.findMany
       .mockResolvedValueOnce([existingPayment])
@@ -483,10 +534,31 @@ describe("payment order POST request validation", () => {
 
     const secondResponse = await POST(createRequest({
       origin: sameOrigin,
-      idempotencyKey: "another-checkout-request-456",
+      idempotencyKey: retryKey,
     }));
 
     await expectExistingPaymentResponse(secondResponse, ids);
+    expect(secondTransaction.payment.findFirst).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: {
+          userId: "user_test_123",
+          attemptKey: { endsWith: `:${getIdempotencyDigest(retryKey)}` },
+        },
+      }),
+    );
+    expect(getIdempotencyDigest(retryKey))
+      .not.toBe(persistedAttemptKey.split(":").at(-1));
+    expect(secondTransaction.payment.findMany.mock.calls[0][0].where).toMatchObject({
+      userId: "user_test_123",
+      attemptKey: { startsWith: getAttemptPrefix(persistedAttemptKey) },
+    });
+    expect(secondTransaction.payment.findMany.mock.calls[1][0].where).toMatchObject({
+      userId: "user_test_123",
+      NOT: { attemptKey: { startsWith: getAttemptPrefix(persistedAttemptKey) } },
+    });
+    await expect(secondTransaction.payment.findFirst.mock.results[0].value).resolves.toBeNull();
+    await expect(secondTransaction.payment.findMany.mock.results[0].value)
+      .resolves.toEqual([existingPayment]);
     expect(secondTransaction.payment.findFirst).toHaveBeenCalledOnce();
     expect(firstTransaction.order.create).toHaveBeenCalledOnce();
     expect(firstTransaction.payment.create).toHaveBeenCalledOnce();
