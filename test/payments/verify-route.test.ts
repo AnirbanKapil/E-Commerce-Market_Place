@@ -112,15 +112,38 @@ function createStoredPayment(overrides: {
   };
 }
 
+function createProviderPayment(overrides: {
+  id?: string;
+  orderId?: string;
+  status?: string;
+  captured?: boolean;
+  amount?: number | string;
+  currency?: string;
+} = {}) {
+  return {
+    id: overrides.id ?? razorpayPaymentId,
+    order_id: overrides.orderId ?? razorpayOrderId,
+    status: overrides.status ?? "captured",
+    captured: overrides.captured ?? true,
+    amount: overrides.amount ?? 300000,
+    currency: overrides.currency ?? "INR",
+  };
+}
+
 async function expectRejectedRequest(
   request: NextRequest,
   status: number,
   error: string,
+  options: { providerFetchAllowed?: boolean } = {},
 ) {
   const response = await POST(request);
   expect(response.status).toBe(status);
   expect(await response.json()).toEqual({ error });
-  expect(mocks.razorpay.payments.fetch).not.toHaveBeenCalled();
+  if (options.providerFetchAllowed) {
+    expect(mocks.razorpay.payments.fetch).toHaveBeenCalledOnce();
+  } else {
+    expect(mocks.razorpay.payments.fetch).not.toHaveBeenCalled();
+  }
   expect(mocks.reconcileCapturedPayment).not.toHaveBeenCalled();
   return response;
 }
@@ -220,6 +243,140 @@ describe("payment verification POST request validation", () => {
       400,
       "Invalid payment signature.",
     );
+  });
+
+  it("returns 502 when fetching the Razorpay payment throws", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockRejectedValue(new Error("Razorpay unavailable"));
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      502,
+      "Payment could not be verified with Razorpay.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("returns 409 when the provider payment ID differs", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(
+      createProviderPayment({ id: "pay_different" }),
+    );
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      409,
+      "Payment identity does not match this order.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("returns 409 when the provider Razorpay order ID differs", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(
+      createProviderPayment({ orderId: "order_different" }),
+    );
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      409,
+      "Payment identity does not match this order.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("returns 409 when provider status is not captured", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(
+      createProviderPayment({ status: "authorized" }),
+    );
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      409,
+      "Payment has not been captured.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("returns 409 when the provider reports captured false", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(
+      createProviderPayment({ captured: false }),
+    );
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      409,
+      "Payment has not been captured.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("returns 409 when provider amount differs from the stored payment", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(
+      createProviderPayment({ amount: 299999 }),
+    );
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      409,
+      "Payment amount does not match this order.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("returns 409 when provider currency is not INR", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(
+      createProviderPayment({ currency: "USD" }),
+    );
+
+    await expectRejectedRequest(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+      409,
+      "Payment currency does not match this order.",
+      { providerFetchAllowed: true },
+    );
+  });
+
+  it("calls reconciliation with locally stored data for a valid captured payment", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(createProviderPayment());
+    mocks.reconcileCapturedPayment.mockResolvedValue({
+      kind: "success",
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      fulfillmentStatus: "COMMITTED",
+    });
+
+    const response = await POST(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+    );
+
+    expect(response.status).toBe(200);
+    expect(await response.json()).toEqual({
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      razorpayOrderId,
+      razorpayPaymentId,
+      status: "captured",
+      fulfillmentStatus: "COMMITTED",
+    });
+    expect(mocks.razorpay.payments.fetch).toHaveBeenCalledWith(razorpayPaymentId);
+    expect(mocks.reconcileCapturedPayment).toHaveBeenCalledOnce();
+    expect(mocks.reconcileCapturedPayment).toHaveBeenCalledWith({
+      userId,
+      paymentId: "payment_test_123",
+      razorpayOrderId,
+      razorpayPaymentId,
+      razorpaySignature,
+      signatureVerifiedAt: expect.any(Date),
+      capturedAt: expect.any(Date),
+      amountPaise: 300000n,
+      currency: "INR",
+    });
   });
 
   it("returns 404 when the Razorpay order ID is unknown", async () => {
