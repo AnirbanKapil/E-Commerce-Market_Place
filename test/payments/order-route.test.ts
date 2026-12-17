@@ -566,4 +566,106 @@ describe("payment order POST request validation", () => {
     expect(secondTransaction.payment.create).not.toHaveBeenCalled();
     expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
   });
+
+  it("marks a definite Razorpay rejection as failed and returns 502", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const transaction = configureSuccessfulPaymentCreation([
+      createCartItem({ quantity: 2, price: "1500.00", stock: 5 }),
+    ], ids);
+    mocks.razorpay.orders.create.mockRejectedValue({
+      statusCode: 400,
+      error: {
+        code: "BAD_REQUEST_ERROR",
+        description: "The order request is invalid.",
+      },
+    });
+    mocks.prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+
+    const response = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    expect(response.status).toBe(502);
+    await expect(response.json()).resolves.toEqual({
+      error: "Razorpay rejected the order request. Please review the request and retry.",
+    });
+    expect(mocks.prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: {
+        id: ids.paymentId,
+        status: "CREATING",
+        razorpayOrderId: null,
+      },
+      data: {
+        status: "FAILED",
+        reconciliationStatus: "NOT_REQUIRED",
+        failureCode: "RAZORPAY_ORDER_REJECTED",
+        failureDescription: "Razorpay rejected the order creation request.",
+      },
+    });
+    expect(transaction.order.create).toHaveBeenCalledOnce();
+    expect(transaction.payment.create).toHaveBeenCalledOnce();
+    expect(transaction.product.update).not.toHaveBeenCalled();
+    expect(transaction.cartItem.delete).not.toHaveBeenCalled();
+    expect(transaction.cartItem.deleteMany).not.toHaveBeenCalled();
+    expect(transaction.orderItem.create).not.toHaveBeenCalled();
+    expect(transaction.orderItem.createMany).not.toHaveBeenCalled();
+    expect(transaction.orderFulfillment.create).not.toHaveBeenCalled();
+    expect(transaction.orderFulfillment.createMany).not.toHaveBeenCalled();
+  });
+
+  it("keeps an ambiguous Razorpay failure recoverable and returns 503", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const transaction = configureSuccessfulPaymentCreation([
+      createCartItem({ quantity: 2, price: "1500.00", stock: 5 }),
+    ], ids);
+    mocks.razorpay.orders.create.mockRejectedValue(
+      new Error("Razorpay response was lost"),
+    );
+    mocks.razorpay.orders.all.mockResolvedValue({ items: [] });
+    mocks.prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+
+    const response = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "Payment order is pending reconciliation. Please try again later.",
+    });
+    expect(mocks.razorpay.orders.all).toHaveBeenCalledWith({
+      receipt: ids.paymentId,
+      count: 100,
+    });
+    expect(mocks.razorpay.orders.fetch).not.toHaveBeenCalled();
+    expect(mocks.razorpay.orders.fetchPayments).not.toHaveBeenCalled();
+    expect(mocks.prisma.payment.updateMany).toHaveBeenCalledWith({
+      where: { id: ids.paymentId },
+      data: {
+        reconciliationStatus: "PENDING",
+        failureCode: "RAZORPAY_ORDER_RECONCILIATION_PENDING",
+        failureDescription: "No matching Razorpay order is visible yet; retry reconciliation later.",
+      },
+    });
+    expect(mocks.prisma.payment.updateMany.mock.calls
+      .some(([args]) => args.data?.status === "FAILED")).toBe(false);
+    expect(transaction.order.create).toHaveBeenCalledOnce();
+    expect(transaction.payment.create).toHaveBeenCalledOnce();
+    expect(transaction.product.update).not.toHaveBeenCalled();
+    expect(transaction.cartItem.delete).not.toHaveBeenCalled();
+    expect(transaction.cartItem.deleteMany).not.toHaveBeenCalled();
+    expect(transaction.orderItem.create).not.toHaveBeenCalled();
+    expect(transaction.orderItem.createMany).not.toHaveBeenCalled();
+    expect(transaction.orderFulfillment.create).not.toHaveBeenCalled();
+    expect(transaction.orderFulfillment.createMany).not.toHaveBeenCalled();
+  });
 });
