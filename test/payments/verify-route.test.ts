@@ -15,6 +15,7 @@ const mocks = vi.hoisted(() => ({
   },
   verifyRazorpaySignature: vi.fn(),
   reconcileCapturedPayment: vi.fn(),
+  ReconciliationConflictError: class ReconciliationConflictError extends Error {},
 }));
 
 vi.mock("next-auth/next", () => ({
@@ -35,11 +36,9 @@ vi.mock("@/lib/razorpay", () => ({
 }));
 
 vi.mock("@/lib/payments/reconcileCapturedPayment", () => {
-  class ReconciliationConflictError extends Error {}
-
   return {
     reconcileCapturedPayment: mocks.reconcileCapturedPayment,
-    ReconciliationConflictError,
+    ReconciliationConflictError: mocks.ReconciliationConflictError,
   };
 });
 
@@ -376,6 +375,92 @@ describe("payment verification POST request validation", () => {
       capturedAt: expect.any(Date),
       amountPaise: 300000n,
       currency: "INR",
+    });
+  });
+
+  it("returns stock-unavailable details when reconciliation reports unavailable stock", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(createProviderPayment());
+    mocks.reconcileCapturedPayment.mockResolvedValue({
+      kind: "stock_unavailable",
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      fulfillmentStatus: "STOCK_UNAVAILABLE",
+    });
+
+    const response = await POST(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "Payment captured, but stock is unavailable. Refund review is pending.",
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      status: "captured",
+      fulfillmentStatus: "STOCK_UNAVAILABLE",
+    });
+  });
+
+  it("returns recovery-pending details without reporting successful fulfillment", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(createProviderPayment());
+    mocks.reconcileCapturedPayment.mockResolvedValue({
+      kind: "recovery_pending",
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      fulfillmentStatus: "PENDING",
+    });
+
+    const response = await POST(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "Razorpay captured this payment, but the order requires recovery or refund review. No refund has been confirmed.",
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      status: "captured",
+      fulfillmentStatus: "PENDING",
+    });
+  });
+
+  it("returns 503 with Retry-After when reconciliation is temporarily pending", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(createProviderPayment());
+    mocks.reconcileCapturedPayment.mockResolvedValue({
+      kind: "pending",
+      orderId: "app_order_test_123",
+      paymentId: "payment_test_123",
+      fulfillmentStatus: "PENDING",
+    });
+
+    const response = await POST(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+    );
+
+    expect(response.status).toBe(503);
+    expect(response.headers.get("Retry-After")).toBe("30");
+    expect(await response.json()).toEqual({
+      error: "Payment was captured, but order fulfillment is still pending. Retry verification for this same payment. Do not start a new payment.",
+    });
+  });
+
+  it("returns 409 when reconciliation throws ReconciliationConflictError", async () => {
+    mocks.prisma.payment.findUnique.mockResolvedValue(createStoredPayment());
+    mocks.razorpay.payments.fetch.mockResolvedValue(createProviderPayment());
+    mocks.reconcileCapturedPayment.mockRejectedValue(
+      new mocks.ReconciliationConflictError(),
+    );
+
+    const response = await POST(
+      createRequest({ origin: sameOrigin, body: validBody() }),
+    );
+
+    expect(response.status).toBe(409);
+    expect(await response.json()).toEqual({
+      error: "This payment conflicts with the local order state.",
     });
   });
 
