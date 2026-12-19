@@ -510,6 +510,49 @@ describe("payment order POST request validation", () => {
     expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
   });
 
+  it("returns 409 when an Idempotency-Key has already completed checkout", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const cartItems = [createCartItem({ quantity: 1, price: "1500.00", stock: 5 })];
+    const transaction = configureCartTransaction(cartItems);
+    const cartKey = "product_test_123:1:1500.00:";
+    const cartFingerprint = createHash("sha256")
+      .update(`user_test_123\0${cartKey}`)
+      .digest("hex");
+    const attemptKey =
+      `checkout:v1:${cartFingerprint}:${getIdempotencyDigest(validIdempotencyKey)}`;
+    const committedPayment = {
+      ...createExistingPaymentAttempt(
+        attemptKey,
+        ids,
+      ),
+      status: "CAPTURED",
+      fulfillmentStatus: "COMMITTED",
+      order: {
+        userId: "user_test_123",
+        status: "PROCESSING",
+        successfulPaymentId: ids.paymentId,
+      },
+    };
+    transaction.payment.findFirst.mockResolvedValue(committedPayment);
+
+    const response = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    expect(response.status).toBe(409);
+    await expect(response.json()).resolves.toEqual({
+      error: "This Idempotency-Key has already completed checkout.",
+    });
+    expect(transaction.order.create).not.toHaveBeenCalled();
+    expect(transaction.payment.create).not.toHaveBeenCalled();
+    expect(mocks.razorpay.orders.create).not.toHaveBeenCalled();
+  });
+
   it("reuses a recent unresolved attempt for the same cart when the Idempotency-Key differs", async () => {
     const ids = {
       paymentId: "payment_test_123",
@@ -565,6 +608,55 @@ describe("payment order POST request validation", () => {
     expect(secondTransaction.order.create).not.toHaveBeenCalled();
     expect(secondTransaction.payment.create).not.toHaveBeenCalled();
     expect(mocks.razorpay.orders.create).toHaveBeenCalledOnce();
+  });
+
+  it("keeps an unresolved payment pending when provider order identity is mismatched", async () => {
+    const ids = {
+      paymentId: "payment_test_123",
+      applicationOrderId: "app_order_test_123",
+      razorpayOrderId: "razorpay_order_test_456",
+    };
+    const cartItems = [createCartItem({ quantity: 1, price: "1500.00", stock: 5 })];
+    const transaction = configureCartTransaction(cartItems);
+    const existingPayment = {
+      ...createExistingPaymentAttempt(
+        `checkout:v1:test:${getIdempotencyDigest(validIdempotencyKey)}`,
+        ids,
+      ),
+      razorpayOrderId: null,
+    };
+    transaction.payment.findFirst.mockResolvedValue(null);
+    transaction.payment.findMany
+      .mockResolvedValueOnce([existingPayment])
+      .mockResolvedValueOnce([]);
+    mocks.razorpay.orders.all.mockResolvedValue({
+      items: [{
+        id: "razorpay_order_different",
+        receipt: ids.paymentId,
+        amount: 299999,
+        currency: "INR",
+        notes: {
+          paymentId: ids.paymentId,
+          applicationOrderId: ids.applicationOrderId,
+        },
+      }],
+    });
+    mocks.prisma.payment.updateMany.mockResolvedValue({ count: 1 });
+
+    const response = await POST(createRequest({
+      origin: sameOrigin,
+      idempotencyKey: validIdempotencyKey,
+    }));
+
+    expect(response.status).toBe(503);
+    await expect(response.json()).resolves.toEqual({
+      error: "Payment order is pending reconciliation. Please try again later.",
+    });
+    expect(mocks.razorpay.orders.all).toHaveBeenCalledWith({
+      receipt: ids.paymentId,
+      count: 100,
+    });
+    expect(mocks.razorpay.orders.create).not.toHaveBeenCalled();
   });
 
   it("marks a definite Razorpay rejection as failed and returns 502", async () => {
