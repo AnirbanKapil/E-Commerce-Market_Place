@@ -19,6 +19,23 @@ const razorpay = new Razorpay({
 
 export const razorpayKeyId = keyId;
 
+export function verifyRazorpayWebhookSignature(
+  rawBody: string,
+  suppliedSignature: string,
+): boolean {
+  const webhookSecret = process.env.RAZORPAY_WEBHOOK_SECRET;
+  if (!webhookSecret || !/^[a-fA-F0-9]{64}$/.test(suppliedSignature)) {
+    return false;
+  }
+
+  const expected = createHmac('sha256', webhookSecret)
+    .update(rawBody, 'utf8')
+    .digest();
+  const supplied = Buffer.from(suppliedSignature, 'hex');
+
+  return supplied.length === expected.length && timingSafeEqual(supplied, expected);
+}
+
 export function verifyRazorpaySignature(
   razorpayOrderId: string,
   razorpayPaymentId: string,

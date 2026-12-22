@@ -24,6 +24,41 @@ describe("verifyRazorpaySignature", () => {
     ({ verifyRazorpaySignature } = await import("@/lib/razorpay"));
   });
 
+  describe("verifyRazorpayWebhookSignature", () => {
+    let verifyRazorpayWebhookSignature: (
+      rawBody: string,
+      suppliedSignature: string,
+    ) => boolean;
+
+    beforeAll(async () => {
+      vi.stubEnv("RAZORPAY_WEBHOOK_SECRET", "vitest-only-webhook-secret");
+      ({ verifyRazorpayWebhookSignature } = await import("@/lib/razorpay"));
+    });
+
+    afterAll(() => {
+      vi.unstubAllEnvs();
+    });
+
+    it("verifies the signature against the exact raw request body", () => {
+      const rawBody = '{"event":"payment.captured","payload":{}}';
+      const signature = createHmac("sha256", "vitest-only-webhook-secret")
+        .update(rawBody)
+        .digest("hex");
+
+      expect(verifyRazorpayWebhookSignature(rawBody, signature)).toBe(true);
+    });
+
+    it("rejects a signature for a modified body", () => {
+      const signature = createHmac("sha256", "vitest-only-webhook-secret")
+        .update('{"event":"payment.captured"}')
+        .digest("hex");
+
+      expect(
+        verifyRazorpayWebhookSignature('{"event":"payment.failed"}', signature),
+      ).toBe(false);
+    });
+  });
+
   afterAll(() => {
     vi.unstubAllEnvs();
   });
