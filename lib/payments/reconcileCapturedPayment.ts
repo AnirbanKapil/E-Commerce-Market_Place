@@ -7,11 +7,19 @@ export type CapturedPaymentInput = {
   paymentId: string;
   razorpayOrderId: string;
   razorpayPaymentId: string;
-  razorpaySignature: string;
-  signatureVerifiedAt: Date;
   capturedAt: Date;
   amountPaise: bigint;
   currency: 'INR';
+  verification:
+    | {
+        source: 'CHECKOUT';
+        razorpaySignature: string;
+        signatureVerifiedAt: Date;
+      }
+    | {
+        source: 'WEBHOOK';
+        webhookEventId: string;
+      };
 };
 
 export type CapturedPaymentResult =
@@ -180,6 +188,26 @@ export async function reconcileCapturedPayment(
 ): Promise<CapturedPaymentResult> {
   let orderId = '';
 
+  if (input.verification.source === 'WEBHOOK') {
+    const webhookEvent = await prisma.razorpayWebhookEvent.findUnique({
+      where: { id: input.verification.webhookEventId },
+      select: {
+        id: true,
+        eventName: true,
+        signatureValid: true,
+        paymentId: true,
+      },
+    });
+    if (
+      !webhookEvent ||
+      webhookEvent.eventName !== 'payment.captured' ||
+      !webhookEvent.signatureValid ||
+      webhookEvent.paymentId !== input.paymentId
+    ) {
+      throw new ReconciliationConflictError();
+    }
+  }
+
   const captureResult = await prisma.$transaction(async (transaction: Prisma.TransactionClient) => {
     await lockUser(transaction, input.userId);
 
@@ -274,8 +302,12 @@ export async function reconcileCapturedPayment(
         data: {
           razorpayOrderId: input.razorpayOrderId,
           razorpayPaymentId: input.razorpayPaymentId,
-          razorpaySignature: input.razorpaySignature,
-          signatureVerifiedAt: input.signatureVerifiedAt,
+          ...(input.verification.source === 'CHECKOUT'
+            ? {
+                razorpaySignature: input.verification.razorpaySignature,
+                signatureVerifiedAt: input.verification.signatureVerifiedAt,
+              }
+            : {}),
           capturedAt: input.capturedAt,
           status: 'CAPTURED',
           reconciliationStatus: 'PENDING',
@@ -340,8 +372,12 @@ export async function reconcileCapturedPayment(
       data: {
         razorpayOrderId: input.razorpayOrderId,
         razorpayPaymentId: input.razorpayPaymentId,
-        razorpaySignature: input.razorpaySignature,
-        signatureVerifiedAt: input.signatureVerifiedAt,
+        ...(input.verification.source === 'CHECKOUT'
+          ? {
+              razorpaySignature: input.verification.razorpaySignature,
+              signatureVerifiedAt: input.verification.signatureVerifiedAt,
+            }
+          : {}),
         capturedAt: input.capturedAt,
         status: 'CAPTURED',
         reconciliationStatus:

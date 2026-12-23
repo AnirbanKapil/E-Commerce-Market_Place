@@ -370,11 +370,14 @@ describe("payment verification POST request validation", () => {
       paymentId: "payment_test_123",
       razorpayOrderId,
       razorpayPaymentId,
-      razorpaySignature,
-      signatureVerifiedAt: expect.any(Date),
       capturedAt: expect.any(Date),
       amountPaise: 300000n,
       currency: "INR",
+      verification: {
+        source: "CHECKOUT",
+        razorpaySignature,
+        signatureVerifiedAt: expect.any(Date),
+      },
     });
   });
 

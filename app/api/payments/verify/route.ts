@@ -256,11 +256,14 @@ export async function POST(request: NextRequest) {
       paymentId: payment.id,
       razorpayOrderId: verification.razorpay_order_id,
       razorpayPaymentId: verification.razorpay_payment_id,
-      razorpaySignature: verification.razorpay_signature,
-      signatureVerifiedAt: new Date(),
       capturedAt: new Date(),
       amountPaise: payment.amountPaise,
       currency: 'INR',
+      verification: {
+        source: 'CHECKOUT',
+        razorpaySignature: verification.razorpay_signature,
+        signatureVerifiedAt: new Date(),
+      },
     });
 
     if (result.kind === 'success') {

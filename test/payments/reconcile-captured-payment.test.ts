@@ -4,6 +4,9 @@ const mocks = vi.hoisted(() => ({
   prisma: {
     $transaction: vi.fn(),
     $queryRaw: vi.fn(),
+    razorpayWebhookEvent: {
+      findUnique: vi.fn(),
+    },
     payment: {
       findUnique: vi.fn(),
       updateMany: vi.fn(),
@@ -34,11 +37,14 @@ const input: CapturedPaymentInput = {
   paymentId: "payment_test_123",
   razorpayOrderId: "order_test_123",
   razorpayPaymentId: "pay_test_456",
-  razorpaySignature: "a".repeat(64),
-  signatureVerifiedAt: new Date("2026-12-17T00:00:00Z"),
   capturedAt: new Date("2026-12-17T00:00:01Z"),
   amountPaise: 300000n,
   currency: "INR",
+  verification: {
+    source: "CHECKOUT",
+    razorpaySignature: "a".repeat(64),
+    signatureVerifiedAt: new Date("2026-12-17T00:00:00Z"),
+  },
 };
 
 function createPayment(overrides: {
@@ -137,6 +143,36 @@ function configureCaptureTransaction(
 describe("reconcileCapturedPayment", () => {
   beforeEach(() => {
     vi.resetAllMocks();
+  });
+
+  it("rejects webhook evidence that is unsigned or owned by another payment", async () => {
+    const webhookInput: CapturedPaymentInput = {
+      ...input,
+      verification: {
+        source: "WEBHOOK",
+        webhookEventId: "webhook_test_123",
+      },
+    };
+
+    mocks.prisma.razorpayWebhookEvent.findUnique.mockResolvedValue({
+      id: "webhook_test_123",
+      eventName: "payment.captured",
+      signatureValid: false,
+      paymentId: input.paymentId,
+    });
+    await expect(reconcileCapturedPayment(webhookInput)).rejects.toBeInstanceOf(
+      ReconciliationConflictError,
+    );
+
+    mocks.prisma.razorpayWebhookEvent.findUnique.mockResolvedValue({
+      id: "webhook_test_123",
+      eventName: "payment.captured",
+      signatureValid: true,
+      paymentId: "different_payment_test",
+    });
+    await expect(reconcileCapturedPayment(webhookInput)).rejects.toBeInstanceOf(
+      ReconciliationConflictError,
+    );
   });
 
   it("persists capture and claims the order for valid captured payment data", async () => {

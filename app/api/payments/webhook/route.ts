@@ -3,10 +3,7 @@ import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@/app/generated/prisma/client';
 import prisma from '@/lib/prisma';
 import { verifyRazorpayWebhookSignature } from '@/lib/razorpay';
-import {
-  reconcileCapturedPayment,
-  ReconciliationConflictError,
-} from '@/lib/payments/reconcileCapturedPayment';
+import { reconcileCapturedPayment } from '@/lib/payments/reconcileCapturedPayment';
 
 export const runtime = 'nodejs';
 
@@ -232,11 +229,13 @@ export async function POST(request: NextRequest) {
         paymentId: payment.id,
         razorpayOrderId,
         razorpayPaymentId,
-        razorpaySignature: signature,
-        signatureVerifiedAt: new Date(),
         capturedAt,
         amountPaise: payment.amountPaise,
         currency: 'INR',
+        verification: {
+          source: 'WEBHOOK',
+          webhookEventId: webhookEvent.id,
+        },
       });
     } else if (eventName === 'payment.failed' && paymentEntity) {
       const razorpayPaymentId = stringValue(paymentEntity.id);
