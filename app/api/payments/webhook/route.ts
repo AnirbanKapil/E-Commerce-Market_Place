@@ -1,4 +1,4 @@
-import { createHash, randomUUID } from 'node:crypto';
+import { randomUUID } from 'node:crypto';
 import { NextRequest, NextResponse } from 'next/server';
 import { Prisma } from '@/app/generated/prisma/client';
 import prisma from '@/lib/prisma';
@@ -33,23 +33,6 @@ function stringValue(value: unknown): string | null {
 
 function getEntity(payload: JsonRecord, entityName: 'payment' | 'refund') {
   return nestedRecord(payload, 'payload', entityName, 'entity');
-}
-
-function getEventKey(
-  eventName: string,
-  event: JsonRecord,
-  rawBody: string,
-  entityId: string | null,
-): string {
-  for (const key of ['event_id', 'eventId', 'id']) {
-    const eventId = stringValue(event[key]);
-    if (eventId) return `${eventName}:${eventId}`;
-  }
-
-  const createdAt = stringValue(event.created_at) ?? '';
-  if (entityId) return `${eventName}:${entityId}:${createdAt}`;
-
-  return `${eventName}:${createHash('sha256').update(rawBody).digest('hex')}`;
 }
 
 function amountMatches(entityAmount: unknown, amountPaise: bigint): boolean {
@@ -117,13 +100,18 @@ export async function POST(request: NextRequest) {
     );
   }
 
+  const eventId = request.headers.get('x-razorpay-event-id')?.trim();
+  if (!eventId || eventId.length > 256) {
+    return NextResponse.json(
+      { error: 'Missing or invalid Razorpay event ID.' },
+      { status: 400, headers: { 'Cache-Control': 'no-store' } },
+    );
+  }
+
   const paymentEntity = getEntity(event, 'payment');
-  const refundEntity = getEntity(event, 'refund');
-  const entityId =
-    stringValue(paymentEntity?.id) ??
-    stringValue(refundEntity?.id) ??
-    null;
-  const eventKey = getEventKey(eventName, event, rawBody, entityId);
+  const eventKey = `${eventName}:${eventId}`;
+  const leaseOwner = randomUUID();
+  const staleLeaseCutoff = new Date(Date.now() - 5 * 60 * 1000);
 
   const existing = await prisma.razorpayWebhookEvent.findUnique({
     where: { eventKey },
@@ -135,21 +123,54 @@ export async function POST(request: NextRequest) {
     );
   }
 
-  const webhookEvent = existing
-    ? await prisma.razorpayWebhookEvent.update({
-        where: { eventKey },
-        data: {
-          eventName,
-          payload: event as unknown as Prisma.JsonObject,
-          signatureValid: true,
-          status: 'PROCESSING',
-          attemptCount: { increment: 1 },
-          leaseOwner: randomUUID(),
-          lockedAt: new Date(),
-          lastError: null,
-        },
-      })
-    : await prisma.razorpayWebhookEvent.create({
+  let webhookEvent;
+  if (existing) {
+    if (existing.status === 'PROCESSING') {
+      const activeLease =
+        existing.lockedAt !== null &&
+        existing.lockedAt >= staleLeaseCutoff &&
+        existing.leaseOwner !== null;
+      if (activeLease) {
+        return NextResponse.json(
+          { received: true, processing: true },
+          { status: 409, headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
+    }
+
+    const claimed = await prisma.razorpayWebhookEvent.updateMany({
+      where: {
+        eventKey,
+        status: { in: ['RECEIVED', 'FAILED', 'PROCESSING'] },
+        OR: [
+          { leaseOwner: null },
+          { lockedAt: null },
+          { lockedAt: { lt: staleLeaseCutoff } },
+        ],
+      },
+      data: {
+        eventName,
+        payload: event as unknown as Prisma.JsonObject,
+        signatureValid: true,
+        status: 'PROCESSING',
+        attemptCount: { increment: 1 },
+        leaseOwner,
+        lockedAt: new Date(),
+        lastError: null,
+      },
+    });
+    if (claimed.count !== 1) {
+      return NextResponse.json(
+        { received: true, processing: true },
+        { status: 409, headers: { 'Cache-Control': 'no-store' } },
+      );
+    }
+    webhookEvent = await prisma.razorpayWebhookEvent.findUnique({
+      where: { eventKey },
+    });
+  } else {
+    try {
+      webhookEvent = await prisma.razorpayWebhookEvent.create({
         data: {
           eventKey,
           eventName,
@@ -157,10 +178,34 @@ export async function POST(request: NextRequest) {
           signatureValid: true,
           status: 'PROCESSING',
           attemptCount: 1,
-          leaseOwner: randomUUID(),
+          leaseOwner,
           lockedAt: new Date(),
         },
       });
+    } catch (error) {
+      if (error instanceof Prisma.PrismaClientKnownRequestError &&
+        error.code === 'P2002') {
+        const raceEvent = await prisma.razorpayWebhookEvent.findUnique({
+          where: { eventKey },
+        });
+        if (raceEvent?.status === 'PROCESSED') {
+          return NextResponse.json(
+            { received: true, duplicate: true },
+            { headers: { 'Cache-Control': 'no-store' } },
+          );
+        }
+        return NextResponse.json(
+          { received: true, processing: true },
+          { status: 409, headers: { 'Cache-Control': 'no-store' } },
+        );
+      }
+      throw error;
+    }
+  }
+
+  if (!webhookEvent) {
+    throw new Error('Webhook event claim could not be loaded.');
+  }
 
   try {
     if (eventName === 'payment.captured' && paymentEntity) {
@@ -176,13 +221,8 @@ export async function POST(request: NextRequest) {
         throw new Error('Invalid captured payment webhook payload.');
       }
 
-      const payment = await prisma.payment.findFirst({
-        where: {
-          OR: [
-            { razorpayOrderId },
-            { razorpayPaymentId },
-          ],
-        },
+      const payment = await prisma.payment.findUnique({
+        where: { razorpayOrderId },
         select: {
           id: true,
           userId: true,
@@ -219,12 +259,12 @@ export async function POST(request: NextRequest) {
         if (!Number.isNaN(parsed.getTime())) capturedAt = parsed;
       }
 
-      await prisma.razorpayWebhookEvent.update({
-        where: { id: webhookEvent.id },
+      await prisma.razorpayWebhookEvent.updateMany({
+        where: { id: webhookEvent.id, leaseOwner },
         data: { paymentId: payment.id },
       });
 
-      await reconcileCapturedPayment({
+      const reconciliation = await reconcileCapturedPayment({
         userId: payment.userId,
         paymentId: payment.id,
         razorpayOrderId,
@@ -237,32 +277,90 @@ export async function POST(request: NextRequest) {
           webhookEventId: webhookEvent.id,
         },
       });
+      if (reconciliation.kind === 'pending') {
+        throw new Error('Captured payment fulfillment is pending retry.');
+      }
+      if (
+        reconciliation.kind !== 'success' &&
+        reconciliation.kind !== 'stock_unavailable' &&
+        reconciliation.kind !== 'recovery_pending'
+      ) {
+        throw new Error('Captured payment reconciliation returned an unexpected result.');
+      }
     } else if (eventName === 'payment.failed' && paymentEntity) {
       const razorpayPaymentId = stringValue(paymentEntity.id);
-      if (razorpayPaymentId) {
-        const payment = await prisma.payment.findUnique({
-          where: { razorpayPaymentId },
-          select: { id: true },
-        });
-        if (payment) {
-          await prisma.payment.update({
-            where: { id: payment.id },
-            data: {
-              status: 'FAILED',
-              failureCode: stringValue(paymentEntity.error_code),
-              failureDescription: stringValue(paymentEntity.error_description),
+      const razorpayOrderId = stringValue(paymentEntity.order_id);
+      const status = stringValue(paymentEntity.status);
+      if (!razorpayPaymentId || status !== 'failed') {
+        throw new Error('Invalid failed payment webhook payload.');
+      }
+
+      const payment = razorpayOrderId
+        ? await prisma.payment.findUnique({
+            where: { razorpayOrderId },
+            select: {
+              id: true,
+              razorpayPaymentId: true,
+              status: true,
+            },
+          })
+        : await prisma.payment.findUnique({
+            where: { razorpayPaymentId },
+            select: {
+              id: true,
+              razorpayPaymentId: true,
+              status: true,
             },
           });
-          await prisma.razorpayWebhookEvent.update({
-            where: { id: webhookEvent.id },
-            data: { paymentId: payment.id },
+
+      if (
+        !payment ||
+        (
+          payment.razorpayPaymentId !== null &&
+          payment.razorpayPaymentId !== razorpayPaymentId
+        )
+      ) {
+        throw new Error('Failed webhook does not match a valid local payment.');
+      }
+
+      await prisma.razorpayWebhookEvent.updateMany({
+        where: { id: webhookEvent.id, leaseOwner },
+        data: { paymentId: payment.id },
+      });
+
+      if (payment.status !== 'CAPTURED') {
+        const failedUpdate = await prisma.payment.updateMany({
+          where: {
+            id: payment.id,
+            status: { not: 'CAPTURED' },
+            OR: [
+              { razorpayPaymentId: null },
+              { razorpayPaymentId },
+            ],
+          },
+          data: {
+            razorpayPaymentId,
+            status: 'FAILED',
+            failureCode: stringValue(paymentEntity.error_code),
+            failureDescription: stringValue(paymentEntity.error_description),
+          },
+        });
+        if (failedUpdate.count !== 1) {
+          const current = await prisma.payment.findUnique({
+            where: { id: payment.id },
+            select: { status: true },
           });
+          if (current?.status !== 'CAPTURED') {
+            throw new Error('Failed payment state could not be updated safely.');
+          }
         }
       }
+    } else if (eventName === 'payment.captured' || eventName === 'payment.failed') {
+      throw new Error(`Malformed ${eventName} webhook payload.`);
     }
 
-    await prisma.razorpayWebhookEvent.update({
-      where: { id: webhookEvent.id },
+    const processed = await prisma.razorpayWebhookEvent.updateMany({
+      where: { id: webhookEvent.id, leaseOwner },
       data: {
         status: 'PROCESSED',
         processedAt: new Date(),
@@ -272,6 +370,9 @@ export async function POST(request: NextRequest) {
         nextAttemptAt: new Date(),
       },
     });
+    if (processed.count !== 1) {
+      throw new Error('Webhook processing lease was lost.');
+    }
 
     return NextResponse.json(
       { received: true },
@@ -279,8 +380,8 @@ export async function POST(request: NextRequest) {
     );
   } catch (error) {
     const lastError = error instanceof Error ? error.message : 'Webhook processing failed.';
-    await prisma.razorpayWebhookEvent.update({
-      where: { id: webhookEvent.id },
+    await prisma.razorpayWebhookEvent.updateMany({
+      where: { id: webhookEvent.id, leaseOwner },
       data: {
         status: 'FAILED',
         lastError: lastError.slice(0, 1000),
@@ -297,7 +398,7 @@ export async function POST(request: NextRequest) {
 
     return NextResponse.json(
       { error: 'Webhook could not be processed.' },
-      { status: 200, headers: { 'Cache-Control': 'no-store' } },
+      { status: 503, headers: { 'Cache-Control': 'no-store', 'Retry-After': '60' } },
     );
   }
 }
