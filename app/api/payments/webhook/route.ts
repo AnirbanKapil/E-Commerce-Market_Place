@@ -345,7 +345,6 @@ export async function POST(request: NextRequest) {
             ],
           },
           data: {
-            razorpayPaymentId,
             status: 'FAILED',
             failureCode: stringValue(paymentEntity.error_code),
             failureDescription: stringValue(paymentEntity.error_description),

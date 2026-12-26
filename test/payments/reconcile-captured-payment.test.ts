@@ -291,6 +291,84 @@ describe("reconcileCapturedPayment", () => {
     );
   });
 
+  it("captures a previously failed payment and stores the successful payment id", async () => {
+    const successfulPaymentId = "pay_success_456";
+    const successfulInput: CapturedPaymentInput = {
+      ...input,
+      razorpayPaymentId: successfulPaymentId,
+    };
+    const capture = configureCaptureTransaction(
+      createPayment({ status: "FAILED", razorpayPaymentId: null }),
+    );
+    const fulfillment = createTransaction();
+    fulfillment.payment.findUnique.mockResolvedValue(
+      createPayment({
+        status: "CAPTURED",
+        razorpayPaymentId: successfulPaymentId,
+        successfulPaymentId: input.paymentId,
+        snapshotItems: [
+          {
+            productId: "product_store",
+            productName: "Store product",
+            quantity: 1,
+            unitPrice: 300000n,
+            storeId: "store_123",
+            storeName: "Test Store",
+          },
+        ],
+      }),
+    );
+    fulfillment.product.findMany.mockResolvedValue([
+      { id: "product_store", stock: 5, isActive: true, storeId: "store_123" },
+    ]);
+    fulfillment.product.updateMany.mockResolvedValue({ count: 1 });
+    fulfillment.orderFulfillment.upsert.mockResolvedValue({ id: "fulfillment_123" });
+    fulfillment.orderItem.createMany.mockResolvedValue({ count: 1 });
+    fulfillment.order.updateMany.mockResolvedValue({ count: 1 });
+    fulfillment.payment.updateMany.mockResolvedValue({ count: 1 });
+
+    queueTransactions([capture, fulfillment]);
+    mocks.prisma.payment.findUnique.mockResolvedValue(
+      createPayment({
+        status: "CAPTURED",
+        razorpayPaymentId: successfulPaymentId,
+        successfulPaymentId: input.paymentId,
+      }),
+    );
+
+    await expect(reconcileCapturedPayment(successfulInput)).resolves.toEqual({
+      kind: "success",
+      orderId: "app_order_test_123",
+      paymentId: input.paymentId,
+      fulfillmentStatus: "COMMITTED",
+    });
+    expect(capture.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        where: expect.objectContaining({
+          OR: [
+            { razorpayPaymentId: null },
+            { razorpayPaymentId: successfulPaymentId },
+          ],
+        }),
+        data: expect.objectContaining({
+          status: "CAPTURED",
+          razorpayPaymentId: successfulPaymentId,
+        }),
+      }),
+    );
+  });
+
+  it("rejects a conflicting captured payment id on a previously failed payment", async () => {
+    const capture = configureCaptureTransaction(
+      createPayment({ status: "FAILED", razorpayPaymentId: "pay_failed_123" }),
+    );
+    queueTransactions([capture]);
+
+    await expect(reconcileCapturedPayment(input)).rejects.toBeInstanceOf(
+      ReconciliationConflictError,
+    );
+  });
+
   it("handles an already committed payment idempotently", async () => {
     const payment = createPayment({
       status: "CAPTURED",

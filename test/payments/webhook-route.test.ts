@@ -56,13 +56,13 @@ function createRequest(event: unknown, eventId = "evt_test_123") {
   });
 }
 
-function capturedEvent() {
+function capturedEvent(paymentId = "pay_test_456") {
   return {
     event: "payment.captured",
     payload: {
       payment: {
         entity: {
-          id: "pay_test_456",
+          id: paymentId,
           order_id: "order_test_123",
           status: "captured",
           currency: "INR",
@@ -73,13 +73,13 @@ function capturedEvent() {
   };
 }
 
-function failedEvent() {
+function failedEvent(paymentId = "pay_test_456") {
   return {
     event: "payment.failed",
     payload: {
       payment: {
         entity: {
-          id: "pay_test_456",
+          id: paymentId,
           order_id: "order_test_123",
           status: "failed",
           error_code: "BAD_REQUEST",
@@ -291,7 +291,7 @@ describe("Razorpay webhook route", () => {
     expect(mocks.payment.updateMany).not.toHaveBeenCalled();
   });
 
-  it("allows a failed event followed by captured reconciliation", async () => {
+  it("does not store a failed payment id and allows a later captured attempt to reconcile", async () => {
     mocks.webhookEvent.findUnique
       .mockResolvedValueOnce(null)
       .mockResolvedValueOnce(null);
@@ -315,16 +315,25 @@ describe("Razorpay webhook route", () => {
       fulfillmentStatus: "COMMITTED",
     });
 
-    const failedResponse = await POST(createRequest(failedEvent(), "evt_failed"));
+    const failedResponse = await POST(
+      createRequest(failedEvent("pay_failed_123"), "evt_failed"),
+    );
     expect(failedResponse.status).toBe(200);
-    expect(mocks.payment.updateMany).toHaveBeenCalled();
+    expect(mocks.payment.updateMany).toHaveBeenCalledWith(
+      expect.objectContaining({
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+    expect(mocks.payment.updateMany.mock.calls[0][0].data).not.toHaveProperty(
+      "razorpayPaymentId",
+    );
 
     mocks.webhookEvent.updateMany.mockResolvedValue({ count: 1 });
     mocks.payment.findUnique.mockResolvedValue({
       id: "payment_1",
       userId: "user_1",
       razorpayOrderId: "order_test_123",
-      razorpayPaymentId: "pay_test_456",
+      razorpayPaymentId: "pay_success_456",
       amountPaise: 300000n,
       currency: "INR",
       status: "FAILED",
@@ -336,7 +345,15 @@ describe("Razorpay webhook route", () => {
       fulfillmentStatus: "COMMITTED",
     });
 
-    const capturedResponse = await POST(createRequest(capturedEvent(), "evt_captured"));
+    const capturedResponse = await POST(
+      createRequest(capturedEvent("pay_success_456"), "evt_captured"),
+    );
     expect(capturedResponse.status).toBe(200);
+    expect(mocks.reconcileCapturedPayment).toHaveBeenCalledWith(
+      expect.objectContaining({
+        razorpayOrderId: "order_test_123",
+        razorpayPaymentId: "pay_success_456",
+      }),
+    );
   });
 });
