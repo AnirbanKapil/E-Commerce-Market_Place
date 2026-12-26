@@ -198,6 +198,70 @@ describe("Razorpay webhook route", () => {
     );
   });
 
+  it("stops captured processing when lease ownership is lost during association", async () => {
+    mocks.webhookEvent.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: "webhook_1",
+        status: "PROCESSING",
+        leaseOwner: "lease",
+      });
+    mocks.webhookEvent.create.mockResolvedValue({
+      id: "webhook_1",
+      status: "PROCESSING",
+    });
+    mocks.webhookEvent.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValue({ count: 1 });
+    mocks.payment.findUnique.mockResolvedValue({
+      id: "payment_1",
+      userId: "user_1",
+      razorpayOrderId: "order_test_123",
+      razorpayPaymentId: null,
+      amountPaise: 300000n,
+      currency: "INR",
+    });
+
+    const response = await POST(createRequest(capturedEvent()));
+
+    expect(response.status).toBe(503);
+    expect(mocks.reconcileCapturedPayment).not.toHaveBeenCalled();
+    expect(mocks.webhookEvent.updateMany).toHaveBeenNthCalledWith(
+      2,
+      expect.objectContaining({
+        where: { id: "webhook_1", leaseOwner: expect.any(String) },
+        data: expect.objectContaining({ status: "FAILED" }),
+      }),
+    );
+  });
+
+  it("stops failed payment update when lease ownership is lost during association", async () => {
+    mocks.webhookEvent.findUnique
+      .mockResolvedValueOnce(null)
+      .mockResolvedValueOnce({
+        id: "webhook_1",
+        status: "PROCESSING",
+        leaseOwner: "lease",
+      });
+    mocks.webhookEvent.create.mockResolvedValue({
+      id: "webhook_1",
+      status: "PROCESSING",
+    });
+    mocks.webhookEvent.updateMany
+      .mockResolvedValueOnce({ count: 0 })
+      .mockResolvedValue({ count: 1 });
+    mocks.payment.findUnique.mockResolvedValue({
+      id: "payment_1",
+      razorpayPaymentId: null,
+      status: "CREATED",
+    });
+
+    const response = await POST(createRequest(failedEvent()));
+
+    expect(response.status).toBe(503);
+    expect(mocks.payment.updateMany).not.toHaveBeenCalled();
+  });
+
   it("never changes a captured payment after payment.failed", async () => {
     mocks.webhookEvent.findUnique
       .mockResolvedValueOnce(null)

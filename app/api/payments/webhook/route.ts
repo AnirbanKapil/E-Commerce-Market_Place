@@ -259,10 +259,13 @@ export async function POST(request: NextRequest) {
         if (!Number.isNaN(parsed.getTime())) capturedAt = parsed;
       }
 
-      await prisma.razorpayWebhookEvent.updateMany({
+      const capturedAssociation = await prisma.razorpayWebhookEvent.updateMany({
         where: { id: webhookEvent.id, leaseOwner },
         data: { paymentId: payment.id },
       });
+      if (capturedAssociation.count !== 1) {
+        throw new Error('Webhook processing lease was lost.');
+      }
 
       const reconciliation = await reconcileCapturedPayment({
         userId: payment.userId,
@@ -323,10 +326,13 @@ export async function POST(request: NextRequest) {
         throw new Error('Failed webhook does not match a valid local payment.');
       }
 
-      await prisma.razorpayWebhookEvent.updateMany({
+      const failedAssociation = await prisma.razorpayWebhookEvent.updateMany({
         where: { id: webhookEvent.id, leaseOwner },
         data: { paymentId: payment.id },
       });
+      if (failedAssociation.count !== 1) {
+        throw new Error('Webhook processing lease was lost.');
+      }
 
       if (payment.status !== 'CAPTURED') {
         const failedUpdate = await prisma.payment.updateMany({
