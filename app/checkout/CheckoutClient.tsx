@@ -146,7 +146,6 @@ export default function CheckoutClient() {
           handler: (response) => {
             setPaymentResponse(response);
             setStatusMessage(null);
-            idempotencyKeyRef.current = null;
           },
           modal: {
             ondismiss: () => {
