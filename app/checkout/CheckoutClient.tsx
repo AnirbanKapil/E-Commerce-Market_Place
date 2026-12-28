@@ -4,7 +4,10 @@ import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useStoreCart, getErrorMessage } from '@/app/storefront/cartApi';
-import { loadRazorpay } from '@/lib/payments/loadRazorpay';
+import {
+  loadRazorpay,
+  type RazorpayCheckoutPayment,
+} from '@/lib/payments/loadRazorpay';
 import { multiplyMoney, totalMoney } from '@/lib/money';
 
 type PaymentOrder = {
@@ -55,7 +58,9 @@ export default function CheckoutClient() {
   const cart = useStoreCart();
   const [isProcessing, setIsProcessing] = useState(false);
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
+  const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
+  const [paymentResponse, setPaymentResponse] = useState<RazorpayCheckoutPayment | null>(null);
   const processingRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const items = cart.data?.cart ?? [];
@@ -77,7 +82,9 @@ export default function CheckoutClient() {
     processingRef.current = true;
     setIsProcessing(true);
     setErrorMessage(null);
+    setStatusMessage(null);
     setPaymentOrder(null);
+    setPaymentResponse(null);
 
     try {
       const razorpayLoaded = await loadRazorpay();
@@ -121,7 +128,39 @@ export default function CheckoutClient() {
       }
 
       setPaymentOrder(order);
-      idempotencyKeyRef.current = null;
+
+      const RazorpayCheckout = window.Razorpay;
+      if (typeof RazorpayCheckout !== 'function') {
+        setErrorMessage('Razorpay Checkout is unavailable. Please refresh and try again.');
+        return;
+      }
+
+      try {
+        const checkout = new RazorpayCheckout({
+          key: order.keyId,
+          amount: order.amountPaise,
+          currency: order.currency,
+          order_id: order.razorpayOrderId,
+          name: 'CartVantage',
+          description: 'Secure checkout for your order',
+          handler: (response) => {
+            setPaymentResponse(response);
+            setStatusMessage(null);
+            idempotencyKeyRef.current = null;
+          },
+          modal: {
+            ondismiss: () => {
+              setPaymentResponse(null);
+              setStatusMessage(
+                'Checkout was closed before payment was completed. You can try again when ready.',
+              );
+            },
+          },
+        });
+        checkout.open();
+      } catch {
+        setErrorMessage('Unable to open Razorpay Checkout. Please try again.');
+      }
     } catch {
       setErrorMessage('Unable to start payment. Please check your connection and try again.');
     } finally {
@@ -172,9 +211,19 @@ export default function CheckoutClient() {
             {errorMessage}
           </p>
         )}
-        {paymentOrder && !errorMessage && (
+        {paymentResponse && !errorMessage && (
+          <p role="status" className="mt-5 text-sm text-emerald-700 dark:text-emerald-400">
+            Payment details received. Order confirmation is pending.
+          </p>
+        )}
+        {statusMessage && !errorMessage && (
           <p role="status" className="mt-5 text-sm text-neutral-600 dark:text-neutral-300">
-            Payment order created. Secure checkout will open in the next step.
+            {statusMessage}
+          </p>
+        )}
+        {paymentOrder && !errorMessage && !paymentResponse && !statusMessage && (
+          <p role="status" className="mt-5 text-sm text-neutral-600 dark:text-neutral-300">
+            Payment order created. Complete payment in the Razorpay Checkout window.
           </p>
         )}
         <button
