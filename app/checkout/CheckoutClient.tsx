@@ -1,6 +1,6 @@
 'use client';
 
-import { useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import Image from 'next/image';
 import Link from 'next/link';
 import { useStoreCart, getErrorMessage } from '@/app/storefront/cartApi';
@@ -57,11 +57,20 @@ export default function CheckoutClient() {
   const [errorMessage, setErrorMessage] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
   const processingRef = useRef(false);
+  const idempotencyKeyRef = useRef<string | null>(null);
   const items = cart.data?.cart ?? [];
+  const cartSignature = items
+    .map((item) => `${item.id}:${item.quantity}`)
+    .sort()
+    .join('|');
   const subtotal = totalMoney(items.map((item) => ({
     amount: item.product.price,
     quantity: item.quantity,
   })));
+
+  useEffect(() => {
+    idempotencyKeyRef.current = null;
+  }, [cartSignature]);
 
   const handlePlaceOrder = async () => {
     if (processingRef.current) return;
@@ -77,7 +86,10 @@ export default function CheckoutClient() {
         return;
       }
 
-      const idempotencyKey = crypto.randomUUID();
+      if (idempotencyKeyRef.current === null) {
+        idempotencyKeyRef.current = crypto.randomUUID();
+      }
+      const idempotencyKey = idempotencyKeyRef.current;
       const response = await fetch('/api/payments/order', {
         method: 'POST',
         credentials: 'same-origin',
@@ -109,6 +121,7 @@ export default function CheckoutClient() {
       }
 
       setPaymentOrder(order);
+      idempotencyKeyRef.current = null;
     } catch {
       setErrorMessage('Unable to start payment. Please check your connection and try again.');
     } finally {
