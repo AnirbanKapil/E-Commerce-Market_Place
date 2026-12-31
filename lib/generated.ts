@@ -38,7 +38,6 @@ export type Mutation = {
   _empty?: Maybe<Scalars['String']['output']>;
   addToCart: CartItem;
   becomeSeller: Store;
-  checkout: Order;
   createProduct: Product;
   register: User;
   removeCartItem: Scalars['Boolean']['output'];
@@ -161,6 +160,9 @@ export enum OrderStatus {
   Delivered = 'DELIVERED',
   Pending = 'PENDING',
   Processing = 'PROCESSING',
+  Refunded = 'REFUNDED',
+  RefundFailed = 'REFUND_FAILED',
+  RefundPending = 'REFUND_PENDING',
   Shipped = 'SHIPPED'
 }
 

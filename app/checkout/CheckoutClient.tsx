@@ -18,12 +18,29 @@ type PaymentOrder = {
   paymentId: string;
 };
 
+type VerificationState =
+  | { kind: 'idle' }
+  | { kind: 'verifying' }
+  | { kind: 'verified' }
+  | { kind: 'retryable'; message: string }
+  | { kind: 'fulfillment_pending'; message: string }
+  | { kind: 'stock_unavailable'; message: string }
+  | { kind: 'error'; message: string };
+
 function getResponseError(value: unknown, fallback: string): string {
   if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
     const error = (value as Record<string, unknown>).error;
     if (typeof error === 'string' && error.length > 0) return error;
   }
   return fallback;
+}
+
+function getResponseString(value: unknown, key: string): string | null {
+  if (typeof value === 'object' && value !== null && !Array.isArray(value)) {
+    const field = (value as Record<string, unknown>)[key];
+    if (typeof field === 'string') return field;
+  }
+  return null;
 }
 
 function parsePaymentOrder(value: unknown): PaymentOrder | null {
@@ -61,7 +78,10 @@ export default function CheckoutClient() {
   const [statusMessage, setStatusMessage] = useState<string | null>(null);
   const [paymentOrder, setPaymentOrder] = useState<PaymentOrder | null>(null);
   const [paymentResponse, setPaymentResponse] = useState<RazorpayCheckoutPayment | null>(null);
+  const [verificationState, setVerificationState] = useState<VerificationState>({ kind: 'idle' });
   const processingRef = useRef(false);
+  const verificationRef = useRef(false);
+  const capturedPaymentRef = useRef(false);
   const idempotencyKeyRef = useRef<string | null>(null);
   const items = cart.data?.cart ?? [];
   const cartSignature = items
@@ -74,15 +94,116 @@ export default function CheckoutClient() {
   })));
 
   useEffect(() => {
-    idempotencyKeyRef.current = null;
+    if (!capturedPaymentRef.current) {
+      idempotencyKeyRef.current = null;
+    }
   }, [cartSignature]);
 
+  const verifyPayment = async (response: RazorpayCheckoutPayment) => {
+    if (verificationRef.current) return;
+    verificationRef.current = true;
+    setVerificationState({ kind: 'verifying' });
+
+    try {
+      const verificationResponse = await fetch('/api/payments/verify', {
+        method: 'POST',
+        credentials: 'same-origin',
+        headers: {
+          'Content-Type': 'application/json',
+        },
+        body: JSON.stringify({
+          razorpay_order_id: response.razorpay_order_id,
+          razorpay_payment_id: response.razorpay_payment_id,
+          razorpay_signature: response.razorpay_signature,
+        }),
+      });
+
+      let data: unknown = null;
+      try {
+        data = await verificationResponse.json();
+      } catch {
+        data = null;
+      }
+
+      const fulfillmentStatus = getResponseString(data, 'fulfillmentStatus');
+
+      if (verificationResponse.ok) {
+        if (fulfillmentStatus === 'COMMITTED') {
+          capturedPaymentRef.current = false;
+          idempotencyKeyRef.current = null;
+          setVerificationState({ kind: 'verified' });
+          return;
+        }
+        setVerificationState({
+          kind: 'error',
+          message: getResponseError(
+            data,
+            'Payment verification returned an unexpected response. Please contact support.',
+          ),
+        });
+        return;
+      }
+
+      if (fulfillmentStatus === 'STOCK_UNAVAILABLE') {
+        setVerificationState({
+          kind: 'stock_unavailable',
+          message: getResponseError(
+            data,
+            'Payment was captured, but stock is unavailable. Refund handling is pending.',
+          ),
+        });
+        return;
+      }
+
+      if (fulfillmentStatus === 'PENDING' || verificationResponse.status === 503) {
+        setVerificationState({
+          kind: 'fulfillment_pending',
+          message:
+            'Payment was captured, but order fulfillment is still pending. Please retry verification for this same payment.',
+        });
+        return;
+      }
+
+      if (verificationResponse.status === 502) {
+        setVerificationState({
+          kind: 'retryable',
+          message: getResponseError(
+            data,
+            'Payment could not be verified right now. Please retry verification.',
+          ),
+        });
+        return;
+      }
+
+      setVerificationState({
+        kind: 'error',
+        message: getResponseError(data, 'Payment verification failed. Please contact support.'),
+      });
+    } catch {
+      setVerificationState({
+        kind: 'retryable',
+        message:
+          'We could not reach the verification service. Please check your connection and retry verification.',
+      });
+    } finally {
+      verificationRef.current = false;
+    }
+  };
+
   const handlePlaceOrder = async () => {
-    if (processingRef.current) return;
+    if (
+      processingRef.current ||
+      verificationRef.current ||
+      paymentResponse !== null
+    ) {
+      return;
+    }
     processingRef.current = true;
+    capturedPaymentRef.current = false;
     setIsProcessing(true);
     setErrorMessage(null);
     setStatusMessage(null);
+    setVerificationState({ kind: 'idle' });
     setPaymentOrder(null);
     setPaymentResponse(null);
 
@@ -145,10 +266,13 @@ export default function CheckoutClient() {
           description: 'Secure checkout for your order',
           handler: (response) => {
             setPaymentResponse(response);
+            capturedPaymentRef.current = true;
             setStatusMessage(null);
+            void verifyPayment(response);
           },
           modal: {
             ondismiss: () => {
+              if (verificationRef.current || capturedPaymentRef.current) return;
               setPaymentResponse(null);
               setStatusMessage(
                 'Checkout was closed before payment was completed. You can try again when ready.',
@@ -210,25 +334,69 @@ export default function CheckoutClient() {
             {errorMessage}
           </p>
         )}
-        {paymentResponse && !errorMessage && (
-          <p role="status" className="mt-5 text-sm text-emerald-700 dark:text-emerald-400">
-            Payment details received. Order confirmation is pending.
+        {verificationState.kind === 'verifying' && (
+          <p role="status" className="mt-5 text-sm text-neutral-600 dark:text-neutral-300">
+            Verifying your payment...
           </p>
         )}
-        {statusMessage && !errorMessage && (
+        {verificationState.kind === 'verified' && (
+          <p role="status" className="mt-5 text-sm text-emerald-700 dark:text-emerald-400">
+            Payment verified. Your order is confirmed.
+          </p>
+        )}
+        {verificationState.kind === 'retryable' && (
+          <p role="alert" className="mt-5 text-sm text-red-600 dark:text-red-400">
+            {verificationState.message}
+          </p>
+        )}
+        {verificationState.kind === 'fulfillment_pending' && (
+          <p role="status" className="mt-5 text-sm text-amber-700 dark:text-amber-400">
+            {verificationState.message}
+          </p>
+        )}
+        {verificationState.kind === 'stock_unavailable' && (
+          <p role="alert" className="mt-5 text-sm text-red-600 dark:text-red-400">
+            {verificationState.message}
+          </p>
+        )}
+        {verificationState.kind === 'error' && (
+          <p role="alert" className="mt-5 text-sm text-red-600 dark:text-red-400">
+            {verificationState.message}
+          </p>
+        )}
+        {statusMessage && !errorMessage && verificationState.kind === 'idle' && (
           <p role="status" className="mt-5 text-sm text-neutral-600 dark:text-neutral-300">
             {statusMessage}
           </p>
         )}
-        {paymentOrder && !errorMessage && !paymentResponse && !statusMessage && (
-          <p role="status" className="mt-5 text-sm text-neutral-600 dark:text-neutral-300">
-            Payment order created. Complete payment in the Razorpay Checkout window.
-          </p>
-        )}
+        {paymentOrder &&
+          !errorMessage &&
+          !statusMessage &&
+          verificationState.kind === 'idle' &&
+          paymentResponse === null && (
+            <p role="status" className="mt-5 text-sm text-neutral-600 dark:text-neutral-300">
+              Payment order created. Complete payment in the Razorpay Checkout window.
+            </p>
+          )}
+        {(verificationState.kind === 'retryable' ||
+          verificationState.kind === 'fulfillment_pending') &&
+          paymentResponse !== null && (
+            <button
+              type="button"
+              onClick={() => { void verifyPayment(paymentResponse); }}
+              className="mt-4 w-full rounded-md border border-neutral-300 px-4 py-3 text-sm font-semibold text-neutral-900 transition disabled:cursor-not-allowed disabled:opacity-60 dark:border-neutral-700 dark:text-neutral-100"
+            >
+              Retry verification
+            </button>
+          )}
         <button
           type="button"
           onClick={handlePlaceOrder}
-          disabled={isProcessing}
+          disabled={
+            isProcessing ||
+            paymentResponse !== null ||
+            verificationState.kind === 'verifying'
+          }
           className="mt-4 w-full rounded-md bg-neutral-900 px-4 py-3 text-sm font-semibold text-white transition disabled:cursor-not-allowed disabled:opacity-60 dark:bg-white dark:text-neutral-900"
         >
           {isProcessing ? 'Processing...' : 'Place order'}
