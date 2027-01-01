@@ -14,6 +14,36 @@ export const GET_ME = gql(`
   }
 `)
 
+export const GET_MY_ORDERS = gql`
+  query GetMyOrders {
+    myOrders {
+      id
+      totalAmount
+      status
+      createdAt
+      items {
+        id
+        quantity
+        price
+        product {
+          id
+          name
+          slug
+          imageUrl
+          cloudinaryPublicId
+          media {
+            id
+            mediaType
+            url
+            sortOrder
+            cloudinaryPublicId
+          }
+        }
+      }
+    }
+  }
+`
+
 export const REGISTER_USER = gql(`
   mutation RegisterUser($email: String!, $username: String!, $name: String!, $password: String!, $role: SignupRole!, $storeName: String) {
     register(email: $email, username: $username, name: $name, password: $password, role: $role, storeName: $storeName) {

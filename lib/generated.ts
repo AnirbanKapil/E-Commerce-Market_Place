@@ -351,6 +351,11 @@ export type GetMeQueryVariables = Exact<{ [key: string]: never; }>;
 
 export type GetMeQuery = { __typename?: 'Query', me?: { __typename?: 'User', id: string, email?: string | null, name?: string | null, username?: string | null, role: Role, store?: { __typename?: 'Store', id: string, name: string } | null } | null };
 
+export type GetMyOrdersQueryVariables = Exact<{ [key: string]: never; }>;
+
+
+export type GetMyOrdersQuery = { __typename?: 'Query', myOrders: Array<{ __typename?: 'Order', id: string, totalAmount: string, status: OrderStatus, createdAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: string, product: { __typename?: 'Product', id: string, name: string, slug: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> } }> }> };
+
 export type RegisterUserMutationVariables = Exact<{
   email: Scalars['String']['input'];
   username: Scalars['String']['input'];
@@ -551,6 +556,52 @@ export const useGetMeQuery = <
       {
     queryKey: variables === undefined ? ['GetMe'] : ['GetMe', variables],
     queryFn: useCustomFetcher<GetMeQuery, GetMeQueryVariables>(GetMeDocument, variables),
+    ...options
+  }
+    )};
+
+export const GetMyOrdersDocument = new TypedDocumentString(`
+    query GetMyOrders {
+  myOrders {
+    id
+    totalAmount
+    status
+    createdAt
+    items {
+      id
+      quantity
+      price
+      product {
+        id
+        name
+        slug
+        imageUrl
+        cloudinaryPublicId
+        media {
+          id
+          mediaType
+          url
+          sortOrder
+          cloudinaryPublicId
+        }
+      }
+    }
+  }
+}
+    `);
+
+export const useGetMyOrdersQuery = <
+      TData = GetMyOrdersQuery,
+      TError = unknown
+    >(
+      variables?: GetMyOrdersQueryVariables,
+      options?: Omit<UseQueryOptions<GetMyOrdersQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMyOrdersQuery, TError, TData>['queryKey'] }
+    ) => {
+    
+    return useQuery<GetMyOrdersQuery, TError, TData>(
+      {
+    queryKey: variables === undefined ? ['GetMyOrders'] : ['GetMyOrders', variables],
+    queryFn: useCustomFetcher<GetMyOrdersQuery, GetMyOrdersQueryVariables>(GetMyOrdersDocument, variables),
     ...options
   }
     )};
