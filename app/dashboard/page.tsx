@@ -225,14 +225,22 @@ export default function SellerWorkspacePage() {
                 Manage your store profile, products, orders, and sales overview in one place.
               </p>
             </div>
-            <button
-              type="button"
-              onClick={openNewProductForm}
-              disabled={!store}
-              className="inline-flex items-center justify-center rounded-full bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
-            >
-              Add product
-            </button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Link
+                href="/account/orders"
+                className="inline-flex items-center justify-center rounded-full border border-neutral-300 bg-white px-5 py-3 text-sm font-semibold text-neutral-900 transition hover:border-neutral-900"
+              >
+                Orders
+              </Link>
+              <button
+                type="button"
+                onClick={openNewProductForm}
+                disabled={!store}
+                className="inline-flex items-center justify-center rounded-full bg-emerald-700 px-5 py-3 text-sm font-semibold text-white transition hover:bg-emerald-800 disabled:cursor-not-allowed disabled:opacity-50"
+              >
+                Add product
+              </button>
+            </div>
           </div>
         </div>
       </section>
