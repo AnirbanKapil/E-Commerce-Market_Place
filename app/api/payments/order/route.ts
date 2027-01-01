@@ -14,14 +14,18 @@ const MAX_SAFE_PAISE = BigInt(Number.MAX_SAFE_INTEGER);
 const MAX_RAZORPAY_RECEIPT_LENGTH = 40;
 const RECONCILE_AFTER_MS = 15 * 60 * 1000;
 const DEFINITELY_REJECTED_CODE = 'RAZORPAY_ORDER_REJECTED';
+const TRANSACTION_MAX_WAIT_MS = 5_000;
+const TRANSACTION_TIMEOUT_MS = 15_000;
 
 type PaymentForRecovery = {
   id: string;
   orderId: string;
+  userId: string | null;
   amountPaise: bigint;
   currency: string;
   razorpayOrderId: string | null;
   status: string;
+  fulfillmentStatus: string;
   createdAt: Date;
   failureCode: string | null;
   reconciliationStatus: string;
@@ -121,29 +125,25 @@ async function lockCartProductAndStoreRows(
   transaction: Prisma.TransactionClient,
   userId: string,
 ) {
-  const cartProducts = await transaction.cartItem.findMany({
-    where: { userId },
-    select: { productId: true },
-    orderBy: { productId: 'asc' },
-  });
-  const productIds = [...new Set(cartProducts.map((item) => item.productId))];
-  if (productIds.length === 0) return;
-
-  await transaction.$queryRaw<Array<{ id: string }>>`
-    SELECT "id"
+  const lockedProducts = await transaction.$queryRaw<Array<{
+    id: string;
+    storeId: string | null;
+  }>>`
+    SELECT "id", "storeId"
     FROM "Product"
-    WHERE "id" IN (${Prisma.join(productIds)})
+    WHERE "id" IN (
+      SELECT "productId"
+      FROM "CartItem"
+      WHERE "userId" = ${userId}
+    )
     ORDER BY "id"
     FOR SHARE
   `;
 
-  const products = await transaction.product.findMany({
-    where: { id: { in: productIds } },
-    select: { storeId: true },
-    orderBy: { id: 'asc' },
-  });
   const storeIds = [...new Set(
-    products.map((product) => product.storeId).filter((storeId): storeId is string => storeId !== null),
+    lockedProducts
+      .map((product) => product.storeId)
+      .filter((storeId): storeId is string => typeof storeId === 'string'),
   )].sort();
   if (storeIds.length === 0) return;
 
@@ -174,6 +174,15 @@ function isDefinitivelyRejectedWithoutOrder(payment: PaymentAttemptState): boole
     payment.failureCode === DEFINITELY_REJECTED_CODE &&
     payment.reconciliationStatus === 'NOT_REQUIRED' &&
     payment.razorpayOrderId === null
+  );
+}
+
+function isPrismaTransactionError(error: unknown): boolean {
+  return (
+    typeof error === 'object' &&
+    error !== null &&
+    'code' in error &&
+    error.code === 'P2028'
   );
 }
 
@@ -545,17 +554,24 @@ export async function POST(request: NextRequest) {
         .digest('hex');
       const attemptKey = `${attemptPrefix}${idempotencyDigest}`;
 
-      const previousAttemptForKey = await tx.payment.findFirst({
+      const idempotencyScopedAttempts = await tx.payment.findMany({
         where: {
           userId,
-          attemptKey: { endsWith: `:${idempotencyDigest}` },
+          OR: [
+            { attemptKey: { startsWith: attemptPrefix } },
+            { attemptKey: { endsWith: `:${idempotencyDigest}` } },
+          ],
         },
         include: {
           order: {
             select: { userId: true, status: true, successfulPaymentId: true },
           },
         },
+        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
       });
+      const previousAttemptForKey = idempotencyScopedAttempts.find((attempt) =>
+        attempt.attemptKey.endsWith(`:${idempotencyDigest}`),
+      );
 
       if (previousAttemptForKey && previousAttemptForKey.attemptKey !== attemptKey) {
         throw new PaymentRequestError(
@@ -574,18 +590,9 @@ export async function POST(request: NextRequest) {
         );
       }
 
-      const previousAttempts = await tx.payment.findMany({
-        where: {
-          userId,
-          attemptKey: { startsWith: attemptPrefix },
-        },
-        include: {
-          order: {
-            select: { userId: true, status: true, successfulPaymentId: true },
-          },
-        },
-        orderBy: [{ createdAt: 'asc' }, { id: 'asc' }],
-      });
+      const previousAttempts = idempotencyScopedAttempts.filter((attempt) =>
+        attempt.attemptKey.startsWith(attemptPrefix),
+      );
 
       if (previousAttempts.some((attempt) =>
         isSuccessfullyCommittedPayment(attempt, userId),
@@ -694,25 +701,21 @@ export async function POST(request: NextRequest) {
         !attempt.order.successfulPaymentId,
       );
 
-      const order = reusableOrderAttempt
-        ? await tx.order.findUnique({
-          where: { id: reusableOrderAttempt.orderId },
+      const applicationOrderId = reusableOrderAttempt
+        ? reusableOrderAttempt.orderId
+        : (await tx.order.create({
+          data: {
+            userId,
+            totalAmount: total,
+            status: 'PENDING',
+          },
           select: { id: true },
-        })
-        : null;
-      const applicationOrder = order ?? await tx.order.create({
-        data: {
-          userId,
-          totalAmount: total,
-          status: 'PENDING',
-        },
-        select: { id: true },
-      });
+        })).id;
 
       const payment = await tx.payment.create({
         data: {
           attemptKey,
-          orderId: applicationOrder.id,
+          orderId: applicationOrderId,
           userId,
           amountPaise,
           currency: 'INR',
@@ -733,9 +736,11 @@ export async function POST(request: NextRequest) {
         select: {
           id: true,
           orderId: true,
+          userId: true,
           amountPaise: true,
           currency: true,
           status: true,
+          fulfillmentStatus: true,
           createdAt: true,
           razorpayOrderId: true,
           failureCode: true,
@@ -750,6 +755,9 @@ export async function POST(request: NextRequest) {
         throw new PaymentRequestError('The payment reference exceeds Razorpay limits.', 500);
       }
       return { paymentToCreate: payment };
+    }, {
+      maxWait: TRANSACTION_MAX_WAIT_MS,
+      timeout: TRANSACTION_TIMEOUT_MS,
     });
 
     const existingPayment = 'existingPayment' in result ? result.existingPayment : undefined;
@@ -836,6 +844,13 @@ export async function POST(request: NextRequest) {
   } catch (error) {
     if (error instanceof PaymentRequestError) {
       return NextResponse.json({ error: error.message }, { status: error.statusCode });
+    }
+    if (isPrismaTransactionError(error)) {
+      console.error('Checkout transaction could not complete.', error);
+      return NextResponse.json(
+        { error: 'Checkout is temporarily busy. Please try again.' },
+        { status: 503 },
+      );
     }
     console.error('Unable to prepare Razorpay payment attempt.', error);
     return NextResponse.json({ error: 'Unable to prepare payment.' }, { status: 500 });
