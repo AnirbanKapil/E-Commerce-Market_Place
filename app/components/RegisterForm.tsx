@@ -1,12 +1,14 @@
 'use client'
 
 import { useState } from 'react'
-import { useRouter } from 'next/navigation'
+import { useRouter, useSearchParams } from 'next/navigation'
 import { signIn } from 'next-auth/react'
 import { SignupRole, useRegisterUserMutation } from '@/lib/generated'
 
 export default function RegisterForm() {
   const router = useRouter()
+  const searchParams = useSearchParams()
+  const callbackUrl = searchParams.get('callbackUrl') || '/account'
   
   
   const [name, setName] = useState('')
@@ -32,7 +34,7 @@ export default function RegisterForm() {
       if (result?.error) {
         router.push('/api/auth/signin')
       } else {
-        router.push('/profile')
+        router.push(callbackUrl)
         router.refresh()
       }
     },
@@ -184,7 +186,7 @@ export default function RegisterForm() {
 
       {/* 🔵 Instant Social Google OAuth Redirect */}
       <button
-        onClick={() => signIn('google', { callbackUrl: '/profile' })}
+        onClick={() => signIn('google', { callbackUrl })}
         type="button"
         className="w-full flex justify-center items-center gap-2 px-4 py-2 text-sm font-medium text-gray-700 bg-white border border-gray-300 rounded-md hover:bg-gray-50 shadow-sm transition"
       >

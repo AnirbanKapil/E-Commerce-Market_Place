@@ -17,7 +17,7 @@ export default function LoginForm() {
   const [error, setError] = useState<string | null>(null)
 
   
-  const callbackUrl = searchParams.get('callbackUrl') || '/profile'
+  const callbackUrl = searchParams.get('callbackUrl') || '/account'
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault()
