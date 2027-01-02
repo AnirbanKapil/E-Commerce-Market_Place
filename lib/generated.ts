@@ -131,10 +131,13 @@ export type MutationUpdateStoreArgs = {
 export type Order = {
   __typename?: 'Order';
   createdAt: Scalars['String']['output'];
+  fulfillments: Array<OrderFulfillment>;
   id: Scalars['String']['output'];
   items: Array<OrderItem>;
+  payment?: Maybe<OrderPayment>;
   status: OrderStatus;
   totalAmount: Scalars['Decimal']['output'];
+  updatedAt: Scalars['String']['output'];
 };
 
 export type OrderFulfillment = {
@@ -144,6 +147,7 @@ export type OrderFulfillment = {
   items: Array<OrderItem>;
   orderId: Scalars['String']['output'];
   status: FulfillmentStatus;
+  storeName: Scalars['String']['output'];
   updatedAt: Scalars['String']['output'];
 };
 
@@ -155,6 +159,23 @@ export type OrderItem = {
   quantity: Scalars['Int']['output'];
 };
 
+export type OrderPayment = {
+  __typename?: 'OrderPayment';
+  amount: Scalars['Decimal']['output'];
+  capturedAt?: Maybe<Scalars['String']['output']>;
+  currency: Scalars['String']['output'];
+  refunds: Array<OrderRefund>;
+  status: PaymentStatus;
+};
+
+export type OrderRefund = {
+  __typename?: 'OrderRefund';
+  amount: Scalars['Decimal']['output'];
+  refundedAt?: Maybe<Scalars['String']['output']>;
+  requestedAt: Scalars['String']['output'];
+  status: RefundStatus;
+};
+
 export enum OrderStatus {
   Cancelled = 'CANCELLED',
   Delivered = 'DELIVERED',
@@ -164,6 +185,16 @@ export enum OrderStatus {
   RefundFailed = 'REFUND_FAILED',
   RefundPending = 'REFUND_PENDING',
   Shipped = 'SHIPPED'
+}
+
+export enum PaymentStatus {
+  Authorized = 'AUTHORIZED',
+  Cancelled = 'CANCELLED',
+  Captured = 'CAPTURED',
+  Created = 'CREATED',
+  Creating = 'CREATING',
+  Expired = 'EXPIRED',
+  Failed = 'FAILED'
 }
 
 export type Product = {
@@ -220,6 +251,7 @@ export type Query = {
   _empty?: Maybe<Scalars['String']['output']>;
   cart: Array<CartItem>;
   me?: Maybe<User>;
+  myOrder?: Maybe<Order>;
   myOrders: Array<Order>;
   mySellerFulfillments: Array<OrderFulfillment>;
   mySellerSalesOverview: SellerSalesOverview;
@@ -230,6 +262,11 @@ export type Query = {
   store?: Maybe<Store>;
   stores: Array<Store>;
   users: Array<User>;
+};
+
+
+export type QueryMyOrderArgs = {
+  id: Scalars['String']['input'];
 };
 
 
@@ -257,6 +294,13 @@ export type QueryProductsArgs = {
 export type QueryStoreArgs = {
   id: Scalars['String']['input'];
 };
+
+export enum RefundStatus {
+  Completed = 'COMPLETED',
+  Failed = 'FAILED',
+  Processing = 'PROCESSING',
+  Requested = 'REQUESTED'
+}
 
 export enum Role {
   Admin = 'ADMIN',
@@ -355,6 +399,13 @@ export type GetMyOrdersQueryVariables = Exact<{ [key: string]: never; }>;
 
 
 export type GetMyOrdersQuery = { __typename?: 'Query', myOrders: Array<{ __typename?: 'Order', id: string, totalAmount: string, status: OrderStatus, createdAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: string, product: { __typename?: 'Product', id: string, name: string, slug: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> } }> }> };
+
+export type GetMyOrderQueryVariables = Exact<{
+  id: Scalars['String']['input'];
+}>;
+
+
+export type GetMyOrderQuery = { __typename?: 'Query', myOrder?: { __typename?: 'Order', id: string, totalAmount: string, status: OrderStatus, createdAt: string, updatedAt: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: string, product: { __typename?: 'Product', id: string, name: string, slug: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> } }>, fulfillments: Array<{ __typename?: 'OrderFulfillment', id: string, status: FulfillmentStatus, createdAt: string, updatedAt: string, storeName: string, items: Array<{ __typename?: 'OrderItem', id: string, quantity: number, price: string, product: { __typename?: 'Product', id: string, name: string, slug: string, imageUrl?: string | null, cloudinaryPublicId?: string | null, media: Array<{ __typename?: 'ProductMedia', id: string, mediaType: ProductMediaType, url: string, sortOrder: number, cloudinaryPublicId?: string | null }> } }> }>, payment?: { __typename?: 'OrderPayment', status: PaymentStatus, amount: string, currency: string, capturedAt?: string | null, refunds: Array<{ __typename?: 'OrderRefund', status: RefundStatus, amount: string, requestedAt: string, refundedAt?: string | null }> } | null } | null };
 
 export type RegisterUserMutationVariables = Exact<{
   email: Scalars['String']['input'];
@@ -602,6 +653,91 @@ export const useGetMyOrdersQuery = <
       {
     queryKey: variables === undefined ? ['GetMyOrders'] : ['GetMyOrders', variables],
     queryFn: useCustomFetcher<GetMyOrdersQuery, GetMyOrdersQueryVariables>(GetMyOrdersDocument, variables),
+    ...options
+  }
+    )};
+
+export const GetMyOrderDocument = new TypedDocumentString(`
+    query GetMyOrder($id: String!) {
+  myOrder(id: $id) {
+    id
+    totalAmount
+    status
+    createdAt
+    updatedAt
+    items {
+      id
+      quantity
+      price
+      product {
+        id
+        name
+        slug
+        imageUrl
+        cloudinaryPublicId
+        media {
+          id
+          mediaType
+          url
+          sortOrder
+          cloudinaryPublicId
+        }
+      }
+    }
+    fulfillments {
+      id
+      status
+      createdAt
+      updatedAt
+      storeName
+      items {
+        id
+        quantity
+        price
+        product {
+          id
+          name
+          slug
+          imageUrl
+          cloudinaryPublicId
+          media {
+            id
+            mediaType
+            url
+            sortOrder
+            cloudinaryPublicId
+          }
+        }
+      }
+    }
+    payment {
+      status
+      amount
+      currency
+      capturedAt
+      refunds {
+        status
+        amount
+        requestedAt
+        refundedAt
+      }
+    }
+  }
+}
+    `);
+
+export const useGetMyOrderQuery = <
+      TData = GetMyOrderQuery,
+      TError = unknown
+    >(
+      variables: GetMyOrderQueryVariables,
+      options?: Omit<UseQueryOptions<GetMyOrderQuery, TError, TData>, 'queryKey'> & { queryKey?: UseQueryOptions<GetMyOrderQuery, TError, TData>['queryKey'] }
+    ) => {
+    
+    return useQuery<GetMyOrderQuery, TError, TData>(
+      {
+    queryKey: ['GetMyOrder', variables],
+    queryFn: useCustomFetcher<GetMyOrderQuery, GetMyOrderQueryVariables>(GetMyOrderDocument, variables),
     ...options
   }
     )};

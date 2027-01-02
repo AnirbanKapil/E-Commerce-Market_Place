@@ -30,6 +30,38 @@ export const orderTypeDefs = gql`
     DAYS_90
   }
 
+  enum PaymentStatus {
+    CREATING
+    CREATED
+    AUTHORIZED
+    CAPTURED
+    FAILED
+    CANCELLED
+    EXPIRED
+  }
+
+  enum RefundStatus {
+    REQUESTED
+    PROCESSING
+    COMPLETED
+    FAILED
+  }
+
+  type OrderRefund {
+    status: RefundStatus!
+    amount: Decimal!
+    requestedAt: String!
+    refundedAt: String
+  }
+
+  type OrderPayment {
+    status: PaymentStatus!
+    amount: Decimal!
+    currency: String!
+    capturedAt: String
+    refunds: [OrderRefund!]!
+  }
+
   type SellerSalesSummary {
     grossSales: Decimal!
     orderCount: Int!
@@ -74,7 +106,10 @@ export const orderTypeDefs = gql`
     totalAmount: Decimal!
     status: OrderStatus!
     createdAt: String!
+    updatedAt: String!
     items: [OrderItem!]!
+    fulfillments: [OrderFulfillment!]!
+    payment: OrderPayment
   }
 
   type OrderFulfillment {
@@ -83,12 +118,14 @@ export const orderTypeDefs = gql`
     status: FulfillmentStatus!
     createdAt: String!
     updatedAt: String!
+    storeName: String!
     items: [OrderItem!]!
   }
 
   extend type Query {
     cart: [CartItem!]!
     myOrders: [Order!]!
+    myOrder(id: String!): Order
     mySellerFulfillments: [OrderFulfillment!]!
     mySellerSalesOverview(range: SellerSalesRange! = DAYS_30): SellerSalesOverview!
   }
@@ -129,6 +166,36 @@ interface SellerTopProductRow {
   productName: string
   unitsSold: number
   grossSales: Prisma.Decimal
+}
+
+type PaymentStatusValue =
+  | 'CREATING'
+  | 'CREATED'
+  | 'AUTHORIZED'
+  | 'CAPTURED'
+  | 'FAILED'
+  | 'CANCELLED'
+  | 'EXPIRED'
+
+type RefundStatusValue = 'REQUESTED' | 'PROCESSING' | 'COMPLETED' | 'FAILED'
+
+interface PaymentRefundRecord {
+  status: RefundStatusValue
+  amountPaise: bigint
+  requestedAt: Date
+  refundedAt: Date | null
+}
+
+interface SuccessfulPaymentRecord {
+  status: PaymentStatusValue
+  amountPaise: bigint
+  currency: string
+  capturedAt: Date | null
+  refundAttempts?: PaymentRefundRecord[]
+}
+
+function paiseToAmount(amountPaise: bigint): Prisma.Decimal {
+  return new Prisma.Decimal(amountPaise.toString()).dividedBy(100)
 }
 
 const sellerSalesRangeDays: Record<SellerSalesRange, number> = {
@@ -174,8 +241,47 @@ export const orderResolvers = {
       if (!email) throw new Error("Not authenticated")
       return await prisma.order.findMany({
         where: { user: { email } },
-        include: { items: { include: { product: true } } },
+        include: {
+          items: { include: { product: true } },
+          fulfillments: {
+            orderBy: { createdAt: 'asc' },
+            include: {
+              store: { select: { name: true } },
+              items: { include: { product: true } },
+            },
+          },
+          successfulPayment: {
+            include: {
+              refundAttempts: { orderBy: { requestedAt: 'desc' } },
+            },
+          },
+        },
         orderBy: { createdAt: 'desc' }
+      })
+    },
+    myOrder: async (
+      _parent: unknown,
+      { id }: { id: string },
+      context: OrderContext,
+    ) => {
+      if (!context.user?.id) throw new Error("Not authenticated")
+      return await context.prisma.order.findFirst({
+        where: { id, userId: context.user.id },
+        include: {
+          items: { include: { product: true } },
+          fulfillments: {
+            orderBy: { createdAt: 'asc' },
+            include: {
+              store: { select: { name: true } },
+              items: { include: { product: true } },
+            },
+          },
+          successfulPayment: {
+            include: {
+              refundAttempts: { orderBy: { requestedAt: 'desc' } },
+            },
+          },
+        },
       })
     },
     mySellerFulfillments: async (
@@ -195,7 +301,10 @@ export const orderResolvers = {
 
       return context.prisma.orderFulfillment.findMany({
         where: { storeId: store.id },
-        include: { items: { include: { product: true } } },
+        include: {
+          store: { select: { name: true } },
+          items: { include: { product: true } },
+        },
         orderBy: { createdAt: 'desc' },
       })
     },
@@ -435,8 +544,34 @@ export const orderResolvers = {
 
       return context.prisma.orderFulfillment.findUnique({
         where: { id: fulfillment.id },
-        include: { items: { include: { product: true } } },
+        include: {
+          store: { select: { name: true } },
+          items: { include: { product: true } },
+        },
       })
     }
-  }
+  },
+  Order: {
+    updatedAt: (parent: { updatedAt: Date | string }) =>
+      parent.updatedAt instanceof Date ? parent.updatedAt.toISOString() : parent.updatedAt,
+    payment: (parent: { successfulPayment?: SuccessfulPaymentRecord | null }) => {
+      const payment = parent.successfulPayment
+      if (!payment) return null
+      return {
+        status: payment.status,
+        amount: paiseToAmount(payment.amountPaise),
+        currency: payment.currency,
+        capturedAt: payment.capturedAt ? payment.capturedAt.toISOString() : null,
+        refunds: (payment.refundAttempts ?? []).map((refund) => ({
+          status: refund.status,
+          amount: paiseToAmount(refund.amountPaise),
+          requestedAt: refund.requestedAt.toISOString(),
+          refundedAt: refund.refundedAt ? refund.refundedAt.toISOString() : null,
+        })),
+      }
+    },
+  },
+  OrderFulfillment: {
+    storeName: (parent: { store?: { name: string } | null }) => parent.store?.name ?? '',
+  },
 }

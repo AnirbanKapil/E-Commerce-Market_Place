@@ -44,6 +44,75 @@ export const GET_MY_ORDERS = gql`
   }
 `
 
+export const GET_MY_ORDER = gql`
+  query GetMyOrder($id: String!) {
+    myOrder(id: $id) {
+      id
+      totalAmount
+      status
+      createdAt
+      updatedAt
+      items {
+        id
+        quantity
+        price
+        product {
+          id
+          name
+          slug
+          imageUrl
+          cloudinaryPublicId
+          media {
+            id
+            mediaType
+            url
+            sortOrder
+            cloudinaryPublicId
+          }
+        }
+      }
+      fulfillments {
+        id
+        status
+        createdAt
+        updatedAt
+        storeName
+        items {
+          id
+          quantity
+          price
+          product {
+            id
+            name
+            slug
+            imageUrl
+            cloudinaryPublicId
+            media {
+              id
+              mediaType
+              url
+              sortOrder
+              cloudinaryPublicId
+            }
+          }
+        }
+      }
+      payment {
+        status
+        amount
+        currency
+        capturedAt
+        refunds {
+          status
+          amount
+          requestedAt
+          refundedAt
+        }
+      }
+    }
+  }
+`
+
 export const REGISTER_USER = gql(`
   mutation RegisterUser($email: String!, $username: String!, $name: String!, $password: String!, $role: SignupRole!, $storeName: String) {
     register(email: $email, username: $username, name: $name, password: $password, role: $role, storeName: $storeName) {
