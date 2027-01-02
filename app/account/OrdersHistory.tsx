@@ -4,75 +4,17 @@ import Image from 'next/image';
 import Link from 'next/link';
 import { usePathname } from 'next/navigation';
 import type { GetMyOrdersQuery } from '@/lib/generated';
-import { OrderStatus, ProductMediaType, useGetMyOrdersQuery } from '@/lib/generated';
+import { useGetMyOrdersQuery } from '@/lib/generated';
 import { getErrorMessage } from '@/app/storefront/cartApi';
-import { parseMoneyToMinorUnits } from '@/lib/money';
+import {
+  formatInr,
+  formatLineTotalInr,
+  formatOrderDate,
+  getProductImageUrl,
+  orderStatusMeta,
+} from './orderDisplay';
 
 type CustomerOrder = GetMyOrdersQuery['myOrders'][number];
-
-const orderStatusMeta: Record<OrderStatus, { label: string; className: string }> = {
-  [OrderStatus.Pending]: {
-    label: 'Pending',
-    className: 'bg-amber-100 text-amber-900',
-  },
-  [OrderStatus.Processing]: {
-    label: 'Processing',
-    className: 'bg-sky-100 text-sky-900',
-  },
-  [OrderStatus.Shipped]: {
-    label: 'Shipped',
-    className: 'bg-indigo-100 text-indigo-900',
-  },
-  [OrderStatus.Delivered]: {
-    label: 'Delivered',
-    className: 'bg-emerald-100 text-emerald-900',
-  },
-  [OrderStatus.Cancelled]: {
-    label: 'Cancelled',
-    className: 'bg-neutral-200 text-neutral-700',
-  },
-  [OrderStatus.RefundPending]: {
-    label: 'Refund pending',
-    className: 'bg-orange-100 text-orange-900',
-  },
-  [OrderStatus.RefundFailed]: {
-    label: 'Refund failed',
-    className: 'bg-red-100 text-red-900',
-  },
-  [OrderStatus.Refunded]: {
-    label: 'Refunded',
-    className: 'bg-teal-100 text-teal-900',
-  },
-};
-
-function formatInrMinorUnits(minorUnits: bigint): string {
-  const sign = minorUnits < 0n ? '-' : '';
-  const absolute = minorUnits < 0n ? -minorUnits : minorUnits;
-  const whole = (absolute / 100n).toLocaleString('en-IN');
-  const fraction = String(absolute % 100n).padStart(2, '0');
-  return `${sign}₹${whole}.${fraction}`;
-}
-
-function formatInr(value: string): string {
-  return formatInrMinorUnits(parseMoneyToMinorUnits(value));
-}
-
-function formatLineTotalInr(price: string, quantity: number): string {
-  return formatInrMinorUnits(parseMoneyToMinorUnits(price) * BigInt(quantity));
-}
-
-function formatOrderDate(value: string): string {
-  return new Date(value).toLocaleDateString('en-IN', {
-    day: 'numeric',
-    month: 'short',
-    year: 'numeric',
-  });
-}
-
-function getProductImageUrl(product: CustomerOrder['items'][number]['product']): string | null {
-  const imageMedia = product.media.find((media) => media.mediaType === ProductMediaType.Image);
-  return imageMedia?.url ?? product.imageUrl ?? null;
-}
 
 function OrderCard({ order }: { order: CustomerOrder }) {
   const status = orderStatusMeta[order.status];
@@ -81,7 +23,10 @@ function OrderCard({ order }: { order: CustomerOrder }) {
   )?.id;
 
   return (
-    <article className="rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5 sm:p-6">
+    <Link
+      href={`/account/orders/${order.id}`}
+      className="group block rounded-2xl border border-[#d8d5cc] bg-[#f8f6f0] p-5 transition hover:border-emerald-700 sm:p-6"
+    >
       <div className="flex flex-col gap-3 border-b border-[#e5e2d9] pb-4 sm:flex-row sm:items-start sm:justify-between">
         <div className="min-w-0">
           <p className="break-all text-xs font-bold uppercase tracking-[0.12em] text-neutral-500">
@@ -104,11 +49,7 @@ function OrderCard({ order }: { order: CustomerOrder }) {
 
           return (
             <li key={item.id} className="flex items-start gap-4 py-4">
-              <Link
-                href={`/products/${item.product.slug}`}
-                aria-label={`View ${item.product.name}`}
-                className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#eeece6] text-xl font-semibold text-neutral-400 sm:h-20 sm:w-20"
-              >
+              <div className="relative flex h-16 w-16 shrink-0 items-center justify-center overflow-hidden rounded-lg bg-[#eeece6] text-xl font-semibold text-neutral-400 sm:h-20 sm:w-20">
                 {imageUrl ? (
                   <Image
                     src={imageUrl}
@@ -122,16 +63,13 @@ function OrderCard({ order }: { order: CustomerOrder }) {
                 ) : (
                   item.product.name.charAt(0).toUpperCase()
                 )}
-              </Link>
+              </div>
 
               <div className="flex min-w-0 flex-1 flex-col gap-3 sm:flex-row sm:items-start sm:justify-between">
                 <div className="min-w-0">
-                  <Link
-                    href={`/products/${item.product.slug}`}
-                    className="line-clamp-2 text-sm font-semibold text-neutral-950 hover:text-emerald-700 sm:text-base"
-                  >
+                  <p className="line-clamp-2 text-sm font-semibold text-neutral-950 group-hover:text-emerald-700 sm:text-base">
                     {item.product.name}
-                  </Link>
+                  </p>
                   <p className="mt-1 text-sm text-neutral-500">
                     Qty {item.quantity} <span aria-hidden="true">·</span> {formatInr(item.price)} each
                   </p>
@@ -145,13 +83,18 @@ function OrderCard({ order }: { order: CustomerOrder }) {
         })}
       </ul>
 
-      <div className="flex items-center justify-between gap-4 border-t border-[#e5e2d9] pt-4">
-        <span className="text-sm text-neutral-600">Order total</span>
-        <span className="text-base font-semibold text-neutral-950">
-          {formatInr(order.totalAmount)}
+      <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#e5e2d9] pt-4">
+        <div className="flex items-center gap-3">
+          <span className="text-sm text-neutral-600">Order total</span>
+          <span className="text-base font-semibold text-neutral-950">
+            {formatInr(order.totalAmount)}
+          </span>
+        </div>
+        <span className="text-sm font-semibold text-emerald-700 group-hover:underline">
+          View order details →
         </span>
       </div>
-    </article>
+    </Link>
   );
 }
 
